@@ -179,7 +179,22 @@ function appAgendaLeg(e, leg) {
   if (next !== e) return effective;
   return DayContext.rebaseAgendaOrigin(effective, c.place);
 }
-function appWorkOn(date, days = S.work.days) { return DayContext.workOn(date, appDay(), commuteDays(days)); }
+// Congés et jours fériés (28/11/2026) : l'agenda chiffré porte les jours #conges (off) et #travail (work), lus par le relais
+// ET par l'app (une seule source : l'agenda). Ordre : choix manuel du jour > #travail > congé ou férié > jours cochés.
+const appCalDays = k => { const c = typeof CAL !== 'undefined' && CAL; return c && Array.isArray(c[k]) ? c[k] : []; };
+function appDayOffReason(date) {
+  const d = String(date || '').slice(0, 10);
+  if (appCalDays('work').includes(d)) return null;
+  if (appCalDays('off').includes(d)) return 'Congé (agenda #conges)';
+  const h = typeof frHoliday === 'function' ? frHoliday(d) : null; return h ? 'Férié · ' + h : null;
+}
+function appWorkOn(date, days = S.work.days) {
+  const d = String(date || '').slice(0, 10), x = appDay().dayType;
+  if (x && x.date === d) return x.value === 'work';
+  if (appCalDays('work').includes(d)) return true;
+  if (appDayOffReason(d)) return false;
+  return DayContext.workOn(date, appDay(), commuteDays(days));
+}
 function appCalendarCancelState(state = TRIPCANCEL) {
   const day = appDay().dayType;
   // Projection temporaire pour reconstruire un agenda calculé avec le planning
@@ -278,5 +293,5 @@ function renderDayContext() {
   const opened = el.querySelector('details.day-editor') && el.querySelector('details.day-editor').open;
   const destinationOpen = el.querySelector('details.day-destination') && el.querySelector('details.day-destination').open;
   const car = appActiveCar();
-  el.innerHTML = `<details class="day-editor" ${opened ? 'open' : ''}><summary>Aujourd’hui · ${work ? 'Travail' : 'Congé'} · ${d.dayType ? 'CONFIRMÉ' : 'PRÉVU'}${car ? ' · ' + esc(car.short || car.name) : ''}</summary><div class="seg" role="group" aria-label="Type de journée">${dayButtons}</div><div class="sub">Voiture active · choix manuel conservé jusqu’à ton prochain changement</div><div class="chips" role="group" aria-label="Voiture active">${carButtons}</div>${car ? '' : '<div class="sub" role="status">Choisis la voiture que tu utilises : elle pilotera Pneus, Météo, Tenue, Analyse et Race Control.</div>'}<details class="day-destination" ${destinationOpen ? 'open' : ''}><summary>Destination suivante · ${esc(destination && destination.name || 'Destination à confirmer')} · ${label}</summary><div class="chips">${choices}<button class="chip" data-act="day-destination" data-id="" aria-pressed="${!!n && !n.placeId}">Autre</button></div>${agendaChoices ? `<div class="sub">Prochains rendez-vous · départ direct depuis le lieu actuel</div><div class="chips">${agendaChoices}</div>` : ''}</details></details>`;
+  el.innerHTML = `<details class="day-editor" ${opened ? 'open' : ''}><summary>Aujourd’hui · ${work ? 'Travail' : esc(appDayOffReason(placeToday()) || 'Congé')} · ${d.dayType ? 'CONFIRMÉ' : 'PRÉVU'}${car ? ' · ' + esc(car.short || car.name) : ''}</summary><div class="seg" role="group" aria-label="Type de journée">${dayButtons}</div><div class="sub">Voiture active · choix manuel conservé jusqu’à ton prochain changement</div><div class="chips" role="group" aria-label="Voiture active">${carButtons}</div>${car ? '' : '<div class="sub" role="status">Choisis la voiture que tu utilises : elle pilotera Pneus, Météo, Tenue, Analyse et Race Control.</div>'}<details class="day-destination" ${destinationOpen ? 'open' : ''}><summary>Destination suivante · ${esc(destination && destination.name || 'Destination à confirmer')} · ${label}</summary><div class="chips">${choices}<button class="chip" data-act="day-destination" data-id="" aria-pressed="${!!n && !n.placeId}">Autre</button></div>${agendaChoices ? `<div class="sub">Prochains rendez-vous · départ direct depuis le lieu actuel</div><div class="chips">${agendaChoices}</div>` : ''}</details></details>`;
 }

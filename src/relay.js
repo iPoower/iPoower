@@ -44,7 +44,7 @@ function openSealedCfg(S) {
 const STATIONS = [{ id: 'LFAQ', name: 'Albert-Bray', lat: 49.9715, lon: 2.6976 }, { id: 'LFAY', name: 'Amiens-Glisy', lat: 49.8730, lon: 2.3870 }];
 let cfg = null; try { cfg = openCfg(); } catch (e) { console.log('Configuration illisible', e.message); }
 const ctx = { console, Math, Date, Intl, Map, Set, JSON }; vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(dir, 'engine.js'), 'utf8') + ';this.E={makeModel,mergeArome,summarize,windowAssess,LV,ICE_LV,TYPE_LABEL,hasTires,f1,f0,addMin,toMin,nowIn,distKm,applyObs,wxFr,legPoints,legSeq,legCritical,isCommuteDay,validForecast};', ctx);
+vm.runInContext(fs.readFileSync(path.join(dir, 'engine.js'), 'utf8') + ';this.E={makeModel,mergeArome,summarize,windowAssess,LV,ICE_LV,TYPE_LABEL,hasTires,f1,f0,addMin,toMin,nowIn,distKm,applyObs,wxFr,legPoints,legSeq,legCritical,isCommuteDay,frHoliday,validForecast};', ctx);
 const E = ctx.E;
 // moteur de preuves v2 (mode fantôme) : chargé s'il est publié avec le relais ; son absence ne change rien au relais
 let EV = null; try { const f = path.join(dir, 'evidence.js'); if (fs.existsSync(f)) { vm.runInContext(fs.readFileSync(f, 'utf8') + ';this.EV={evidenceEngine};', ctx); EV = ctx.EV; } } catch (e) { console.log('Moteur v2 indisponible', e.message); }
@@ -98,6 +98,13 @@ function modeOf(text, prev) {
   const mai = has('#maison') || m === 'maison', dir = has('#direct') || m === 'direct';
   return m === 'conflit' || (mai && dir) ? 'conflit' : mai ? 'maison' : dir ? 'direct' : travel || m === 'trajet' ? 'trajet' : null;
 }
+// Jours de travail : #conges (ou #congés, #vacances) = pas de trajet domicile-travail ces jours-là, ni alerte du matin ;
+// #travail = jour travaillé malgré un jour férié. Indépendant du mode de trajet : un séjour #conges avec un lieu garde son aller/retour.
+function dayTags(cur, text) {
+  const t = String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), tag = k => new RegExp('(^|[^\\p{L}\\p{N}_#])#' + k + '(?=$|[^\\p{L}\\p{N}_-])', 'u').test(t);
+  if (tag('conges?') || tag('vacances')) cur.dayOff = true;
+  if (tag('travail')) cur.dayWork = true;
+}
 function parseIcs(txt) {
   const lines = txt.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/), evs = []; let cur = null;
   for (const ln of lines) {
@@ -108,9 +115,9 @@ function parseIcs(txt) {
     const head = ln.slice(0, i), val = ln.slice(i + 1), [name, ...pr] = head.split(';'), params = pr.join(';');
     if (name === 'DTSTART') cur.start = icsDate(val, params);
     else if (name === 'DTEND') cur.end = icsDate(val, params);
-    else if (name === 'SUMMARY') { cur.title = unesc(val); cur.mode = modeOf(cur.title, cur.mode); }
+    else if (name === 'SUMMARY') { cur.title = unesc(val); cur.mode = modeOf(cur.title, cur.mode); dayTags(cur, cur.title); }
     else if (name === 'LOCATION') cur.loc = unesc(val);
-    else if (name === 'DESCRIPTION') cur.mode = modeOf(unesc(val), cur.mode);
+    else if (name === 'DESCRIPTION') { cur.mode = modeOf(unesc(val), cur.mode); dayTags(cur, unesc(val)); }
     else if (name === 'UID') cur.uid = val;
     else if (name === 'STATUS') cur.status = val;
     else if (name === 'TRANSP') cur.transp = val.trim().toUpperCase();   // « Disponible » dans l'agenda = TRANSPARENT
@@ -120,28 +127,66 @@ function parseIcs(txt) {
   }
   return evs;
 }
-// occurrences dans la fenêtre [from, to] (récurrences quotidiennes et hebdomadaires gérées)
+// occurrences dans la fenêtre [from, to], au sens CHEVAUCHEMENT : un séjour commencé avant aujourd'hui reste présent (son retour aussi).
+// Récurrences : quotidienne, hebdomadaire (BYDAY), mensuelle (BYMONTHDAY ou BYDAY ordinal : 2MO, -1FR) et annuelle (BYMONTH).
+// Sans COUNT, le parcours démarre près de la fenêtre : une série ancienne ne disparaît plus (ancienne limite de 800 jours).
 function expand(evs, from, to) {
   const out = [], over = new Set(evs.filter(e => e.recId).map(e => e.uid + '|' + e.recId.s));
-  const DOW = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const DOW = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'], DAY = 864e5;
+  const ymd = ms => new Date(ms).toISOString().slice(0, 10), noon = d => Date.parse(d.slice(0, 10) + 'T12:00:00Z');
+  const ints = v => String(v || '').split(',').map(Number).filter(n => Number.isInteger(n) && n !== 0);
   evs.forEach(e => {
     if (!e.start || e.status === 'CANCELLED') return;
-    const durMin = e.end ? (Date.parse(e.end.s + ':00Z') - Date.parse(e.start.s + ':00Z')) / 60000 : 60;
-    const push = s => { if (s >= from && s <= to && !e.exdate.includes(s) && (e.recId || !over.has(e.uid + '|' + s))) out.push({ ...e, s, e: new Date(Date.parse(s + ':00Z') + durMin * 60000).toISOString().slice(0, 16) }); };
+    const durMin = e.end ? (Date.parse(e.end.s + ':00Z') - Date.parse(e.start.s + ':00Z')) / 60000 : e.start.allDay ? 1440 : 60;
+    const push = s => { const end = new Date(Date.parse(s + ':00Z') + durMin * 60000).toISOString().slice(0, 16);
+      if (s <= to && end > from && !e.exdate.includes(s) && (e.recId || !over.has(e.uid + '|' + s))) out.push({ ...e, s, e: end }); };
     const r = e.rrule;
     if (!r || e.recId) { push(e.start.s); return; }
-    const iv = +(r.INTERVAL || 1), until = r.UNTIL ? (icsDate(r.UNTIL, '') || {}).s : null, count = r.COUNT ? +r.COUNT : null;
-    const byday = r.BYDAY ? r.BYDAY.split(',').map(d => DOW.indexOf(d.slice(-2))) : null, t0 = e.start.s.slice(10);
+    const iv = Math.max(1, Math.floor(+(r.INTERVAL || 1)) || 1), until = r.UNTIL ? (icsDate(r.UNTIL, '') || {}).s : null, count = r.COUNT ? +r.COUNT : null;
+    const t0 = e.start.s.slice(10), d0 = e.start.s.slice(0, 10), FREQ = r.FREQ;
+    // première date utile : une occurrence qui commence avant peut encore chevaucher la fenêtre
+    const span = Math.ceil(Math.max(durMin, 0) / 1440) + 1, winStart = ymd(noon(from) - span * DAY);
+    const byday = r.BYDAY ? r.BYDAY.split(',').map(x => { const m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x.trim()); return m ? { n: m[1] ? +m[1] : null, dow: DOW.indexOf(m[2]) } : null; }).filter(Boolean) : null;
     let n = 0;
-    for (let k = 0; k < 800; k++) {
-      const d = new Date(Date.parse(e.start.s.slice(0, 10) + 'T12:00:00Z') + k * 864e5), ds = d.toISOString().slice(0, 10) + t0;
-      if (until && ds > until) break; if (ds > to) break;
-      let ok = false;
-      if (r.FREQ === 'DAILY') ok = k % iv === 0;
-      else if (r.FREQ === 'WEEKLY') ok = Math.floor(k / 7) % iv === 0 && (byday ? byday.includes(d.getUTCDay()) : k % 7 === 0);
-      else break;
-      if (!ok) continue; n++; if (count && n > count) break;
-      push(ds);
+    // émet une date candidate (ordre chronologique) ; false = arrêter la série
+    const emit = d => { const ds = d + t0; if (d < d0) return true; if (until && ds > until) return false; if (ds > to) return false;
+      n++; if (count && n > count) return false; if (d >= winStart) push(ds); return true; };
+    const cap = 200000;
+    if (FREQ === 'DAILY' || FREQ === 'WEEKLY') {
+      const step = FREQ === 'DAILY' ? iv : 7 * iv, gap = Math.floor((noon(winStart) - noon(d0)) / DAY);
+      const k0 = count ? 0 : Math.max(0, Math.floor(gap / step) * step - step);
+      for (let k = k0; k < k0 + cap; k++) {
+        const d = ymd(noon(d0) + k * DAY), dow = new Date(noon(d)).getUTCDay();
+        const ok = FREQ === 'DAILY' ? k % iv === 0 : Math.floor(k / 7) % iv === 0 && (byday && byday.length ? byday.some(b => b.dow === dow) : k % 7 === 0);
+        if (d + t0 > to || until && d + t0 > until) break;
+        if (ok && !emit(d)) break;
+      }
+      return;
+    }
+    if (FREQ !== 'MONTHLY' && FREQ !== 'YEARLY') return;   // fréquence non gérée : rien d'inventé
+    const y0 = +d0.slice(0, 4), m0 = +d0.slice(5, 7) - 1, day0 = +d0.slice(8, 10);
+    const dim = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const daysIn = (y, m) => {   // jours du mois retenus par la règle, triés
+      const L = dim(y, m), out = new Set();
+      const bmd = ints(r.BYMONTHDAY);
+      if (byday && byday.length) byday.forEach(b => {
+        const all = []; for (let x = 1; x <= L; x++) if (new Date(Date.UTC(y, m, x)).getUTCDay() === b.dow) all.push(x);
+        if (b.n == null) all.forEach(x => out.add(x)); else { const x = b.n > 0 ? all[b.n - 1] : all[all.length + b.n]; if (x) out.add(x); }
+      });
+      else if (bmd.length) bmd.forEach(x => { const v = x > 0 ? x : L + x + 1; if (v >= 1 && v <= L) out.add(v); });
+      else if (day0 <= L) out.add(day0);   // 31 d'un mois de 30 jours : pas d'occurrence (RFC 5545)
+      return [...out].sort((a, b) => a - b);
+    };
+    const months = FREQ === 'YEARLY' ? (ints(r.BYMONTH).filter(x => x >= 1 && x <= 12).map(x => x - 1).sort((a, b) => a - b)) : null;
+    const stepM = FREQ === 'MONTHLY' ? iv : 12 * iv, ws = +winStart.slice(0, 4) * 12 + +winStart.slice(5, 7) - 1, base = y0 * 12 + m0;
+    const i0 = count ? 0 : Math.max(0, Math.floor((ws - base) / stepM) * stepM - stepM);
+    outer: for (let i = i0; i < i0 + 4000; i += stepM) {
+      const list = FREQ === 'YEARLY' && months && months.length ? months.map(mo => (Math.floor((base + i) / 12)) * 12 + mo) : [base + i];
+      for (const mi of list) {
+        const y = Math.floor(mi / 12), m = mi % 12;
+        if (`${y}-${String(m + 1).padStart(2, '0')}-01` + t0 > to) break outer;
+        for (const x of daysIn(y, m)) if (!emit(`${y}-${String(m + 1).padStart(2, '0')}-${String(x).padStart(2, '0')}`)) break outer;
+      }
     }
   });
   // À heure identique, l'UID d'occurrence fixe l'ordre indépendamment de
@@ -223,6 +268,13 @@ async function routeLeg(a, b) {
   return (ROUTES[key] = res);
 }
 const shift = (ts, m) => new Date(Date.parse(ts + ':00Z') + m * 60000).toISOString().slice(0, 16);
+// Dernier jour d'un événement : une fin à 00:00 (fin exclusive d'un « toute la journée ») appartient à la veille.
+const lastDayOf = o => { const d0 = o.s.slice(0, 10), e = typeof o.e === 'string' ? o.e : '';
+  const ld = !e ? d0 : e.slice(11, 16) === '00:00' ? new Date(Date.parse(e.slice(0, 10) + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : e.slice(0, 10);
+  return ld > d0 ? ld : d0; };
+// Jours couverts par un événement, bornés à [fromDay, toDay].
+const daysOf = (o, fromDay, toDay) => { const out = []; for (let t = Date.parse(o.s.slice(0, 10) + 'T12:00:00Z'), end = Date.parse(lastDayOf(o) + 'T12:00:00Z'); t <= end; t += 864e5) {
+  const d = new Date(t).toISOString().slice(0, 10); if (d >= fromDay && d <= toDay) out.push(d); } return out; };
 // Marge maximale : 15 min au total au-dessus du temps routier. Pour un aller,
 // 10 min sont déjà réservées à l'arrivée avant le rendez-vous, donc le temps
 // de conduite ne peut ajouter que 5 min au maximum.
@@ -248,7 +300,8 @@ async function planLegs(events, home) {
     for (const e of list) {
       e.legs = [];
       const near = E.distKm(home, e) < 3;
-      if (e.allDay) { if (!near) { e.legs.push(await mkGo(H, e, 'home', d + 'T09:00')); e.legs.push(await mkRet(e, d + 'T18:00', true)); } continue; }
+      // séjour « toute la journée » sur plusieurs jours : aller le premier jour, retour le DERNIER jour (heures supposées)
+      if (e.allDay) { if (!near) { e.legs.push(await mkGo(H, e, 'home', d + 'T09:00')); e.legs.push(await mkRet(e, lastDayOf(e) + 'T18:00', true)); } continue; }
       if (near) { if (prev && !prev.near) prev.ev.legs.push(await mkRet(prev.ev, shift(prev.ev.e, 10))); prev = { ev: e, near: true }; continue; }
       const gap = prev && !prev.near ? (Date.parse(e.s + ':00Z') - Date.parse(prev.ev.e + ':00Z')) / 60000 : null;
       // mots-clés : #direct enchaîne quel que soit l'écart, #maison force le retour ; en cas de conflit, règle par défaut
@@ -275,6 +328,20 @@ function calendarEventId(e) {
   if (!e || typeof e.uid !== 'string' || !e.uid.trim()) return null;
   return 'event-' + crypto.createHash('sha256').update(JSON.stringify([e.uid, e.s || ''])).digest('hex').slice(0, 32);
 }
+// Trajet domicile-travail du jour (alerte du matin) : #travail l'emporte ; sinon jour coché, hors congé (#conges) et hors
+// jour férié national. Même ordre que l'app (appWorkOn), le choix manuel du jour en moins (inconnu du relais).
+function commuteToday(cfg, today, workDays, E) {
+  const dayIn = k => !!workDays && Array.isArray(workDays[k]) && workDays[k].includes(today);
+  return !!cfg && (dayIn('work') || E.isCommuteDay(today, cfg.days) && !dayIn('off') && !E.frHoliday(today));
+}
+// Jours de congé / travaillés de la dernière synchronisation réussie (copie chiffrée avec APP_KEY), sinon null.
+function previousCalendarDays() {
+  try {
+    const pass = normKey(process.env.APP_KEY); if (!pass) return null;
+    const c = unsealWith(JSON.parse(fs.readFileSync(path.join(dataDir, 'calendar.sealed.json'), 'utf8')), pass);
+    return { off: Array.isArray(c.off) ? c.off : [], work: Array.isArray(c.work) ? c.work : [] };
+  } catch (e) { return null; }
+}
 async function calendarSync(out) {
   const url = (process.env.GCAL_ICS || '').trim().replace(/^["'<«\s]+|["'>»\s]+$/g, '').replace(/^webcal:\/\//i, 'https://'), pass = (process.env.APP_KEY || '').trim().replace(/^["'«\s]+|["'»\s]+$/g, '').toLowerCase();   // APP_KEY seule : jamais RC_KEY
   out.relay.cal = !url ? 'absent' : !pass ? 'sans clé' : 'ok';
@@ -292,6 +359,10 @@ async function calendarSync(out) {
     // sans lieu/#pasdetrajet ne déclenchent aucun géocodage et les caches geo,
     // ROUTES et CITY existants mutualisent les calculs des autres événements.
     const occ = expand(parseIcs(await r.text()), from.slice(0, 10) + 'T00:00', to);
+    // jours de congé (#conges) et jours travaillés forcés (#travail) : lus sur TOUTES les occurrences, même sans lieu ;
+    // publiés uniquement dans l'agenda chiffré, jamais dans obs.json ni dans les journaux (une absence du domicile est sensible).
+    const offSet = new Set(), workSet = new Set(), d1 = from.slice(0, 10), d2 = to.slice(0, 10);
+    for (const e of occ) { if (e.dayOff) daysOf(e, d1, d2).forEach(d => offSet.add(d)); if (e.dayWork) daysOf(e, d1, d2).forEach(d => workSet.add(d)); }
     const geo = {}, events = []; let calNoPlace = 0;
     for (const e of occ) {
       const loc = typeof e.loc === 'string' ? e.loc.trim() : '';
@@ -310,8 +381,9 @@ async function calendarSync(out) {
     out.relay.calN = events.length; out.relay.calGeo = events.filter(x => x.lat != null).length;
     if (cfg) { try { await planLegs(events, (cfg.origins && cfg.origins[0]) || cfg.home); out.relay.calLegs = events.reduce((n, e) => n + (e.legs || []).length, 0); out.relay.calRouted = events.reduce((n, e) => n + (e.legs || []).filter(l => l.routed).length, 0); } catch (e) { out.relay.calLegErr = String(e.message || e).slice(0, 80); } }
     delete out.relay.calUrlDiag;
-    fs.writeFileSync(path.join(dataDir, 'calendar.sealed.json'), JSON.stringify(sealWith(pass, { v: 2, updated: new Date().toISOString(), events })));
-    return events;
+    const off = [...offSet].sort(), work = [...workSet].sort();
+    fs.writeFileSync(path.join(dataDir, 'calendar.sealed.json'), JSON.stringify(sealWith(pass, { v: 2, updated: new Date().toISOString(), events, off, work })));
+    return { events, off, work };
   } catch (e) { out.relay.calErr = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 120); out.relay.calUrl = out.relay.calUrlDiag; delete out.relay.calUrlDiag; return null; }
 }
 
@@ -333,11 +405,14 @@ async function calendarSync(out) {
   const force = process.env.FORCE_PUSH === '1';
   // diagnostic public, sans aucune donnée personnelle
   out.relay = { cfg: cfg ? 'ok' : (process.env.RC_KEY ? 'illisible' : 'absent'), force, at: now };
+  // L'agenda est lu AVANT l'alerte du matin : ses jours de congé (#conges) et jours travaillés (#travail) en décident.
+  // Agenda injoignable : dernière copie chiffrée. Rien de ces jours n'est écrit dans obs.json (public) ni dans les journaux.
+  const cal = await calendarSync(out), evs = cal && cal.events, workDays = cal || previousCalendarDays();
   // état du matin : on garde le pire constaté du jour pour ne notifier qu'en cas d'aggravation
   const pm = prev.morning && prev.morning.date === today ? prev.morning : null;
   out.morning = pm || { date: today, w: -1, i: -1, f: false, sent: 0, checks: 0 };
   // jours sans trajet domicile-travail (télétravail, repos) : pas de notification du matin ; l'agenda, lui, reste actif 7 j/7
-  const commute = !!cfg && E.isCommuteDay(today, cfg.days);
+  const commute = commuteToday(cfg, today, workDays, E);
   const depMin = cfg ? E.toMin(cfg.dep) : 390, inWin = commute && hm >= depMin - 90 && hm <= depMin - 5;
   if (cfg && (force || inWin)) {
     try {
@@ -393,7 +468,6 @@ async function calendarSync(out) {
     } catch (e) { console.log('Verdict impossible', e.message); out.relay.err = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 120); }
   }
   // 3) agenda : synchronisation chiffrée + alerte par trajet (aller et retour, météo le long de la route), sans nom de lieu
-  const evs = await calendarSync(out);
   if (cfg && evs && evs.length) {
     try {
       const API = 'https://api.open-meteo.com/v1/forecast', Q = 'temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,pressure_msl,cloud_cover,visibility,wind_speed_10m,wind_gusts_10m,shortwave_radiation';
