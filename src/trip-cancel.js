@@ -81,6 +81,11 @@ const TripCancel = (() => {
     const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2), y = Math.sin((b.lon - a.lon) * r / 2);
     return 12742 * Math.asin(Math.min(1, Math.sqrt(x * x + Math.cos(a.lat * r) * Math.cos(b.lat * r) * y * y)));
   };
+  // Dernier jour d'un « toute la journée » (même règle que le relais) : fin exclusive à 00:00 = veille ; séjour sur
+  // plusieurs jours → retour le dernier jour, jamais le soir du premier.
+  const lastDayOf = (e, day) => { const x = typeof e.e === 'string' ? e.e : '';
+    const ld = !x ? day : x.slice(11, 16) === '00:00' ? new Date(Date.parse(x.slice(0, 10) + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : x.slice(0, 10);
+    return ld > day ? ld : day; };
   const same = (a, b) => point(a) && point(b) && Math.abs(a.lat - b.lat) < 0.00005 && Math.abs(a.lon - b.lon) < 0.00005;
   function selectedLegs(e, directSet) {
     return (e.legs || []).filter(l => !(l.k === 'ret' && l.brk && directSet[l.brk])).map(l => e.alt && directSet[e.alt.key] && l.k === 'go' && l.brk === e.alt.key ? { ...e.alt.direct, chosen: true } : { ...l });
@@ -165,7 +170,7 @@ const TripCancel = (() => {
       let prev = null;
       for (const e of remaining) {
         const P = eventPoint(e), near = point(H) && distance(H, P) < 3;
-        if (e.allDay) { if (!near || !point(initial) || !same(initial, H)) { add(e, 'go', initial, P, initialKind, day + 'T09:00'); if (!near) add(e, 'ret', P, H, 'event', day + 'T18:00', true); } continue; }
+        if (e.allDay) { if (!near || !point(initial) || !same(initial, H)) { add(e, 'go', initial, P, initialKind, day + 'T09:00'); if (!near) add(e, 'ret', P, H, 'event', lastDayOf(e, day) + 'T18:00', true); } continue; }
         if (near) { if (prev && !prev.near) add(prev.e, 'ret', prev.p, H, 'event', shift(prev.e.e, 10)); else if (!prev && (!point(initial) || distance(initial, P) >= 3)) add(e, 'go', initial, P, initialKind, e.s); prev = { e, p: P, near: true }; continue; }
         const gap = prev && !prev.near ? (Date.parse(e.s + ':00Z') - Date.parse(prev.e.e + ':00Z')) / 60e3 : null;
         const direct = e.alt && directSet[e.alt.key];
