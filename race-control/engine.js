@@ -66,6 +66,20 @@ const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 const isoDow = d => { const g = new Date(d.slice(0, 10) + 'T12:00:00Z').getUTCDay(); return g === 0 ? 7 : g; };
 const commuteDays = days => Array.isArray(days) && days.length ? days.map(Number) : ALL_DAYS;
 const isCommuteDay = (d, days) => commuteDays(days).includes(isoDow(d));
+// Jours fériés nationaux (métropole), calcul pur sans réseau : Pâques par l'algorithme grégorien anonyme (Meeus).
+// Les jours propres à l'Alsace-Moselle (Vendredi saint, 26 décembre) ne sont pas inclus. Renvoie le nom, sinon null.
+function frHoliday(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); if (!m) return null;
+  const y = +m[1], md = m[2] + '-' + m[3];
+  const fixed = { '01-01': 'Jour de l’an', '05-01': 'Fête du Travail', '05-08': 'Victoire 1945', '07-14': 'Fête nationale', '08-15': 'Assomption',
+    '11-01': 'Toussaint', '11-11': 'Armistice 1918', '12-25': 'Noël' };
+  if (fixed[md]) return fixed[md];
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - dd - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, mm = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * mm + 114) / 31), day = ((h + l - 7 * mm + 114) % 31) + 1, easter = Date.UTC(y, month - 1, day, 12);
+  const off = Math.round((Date.UTC(y, +m[2] - 1, +m[3], 12) - easter) / 864e5);
+  return { 1: 'Lundi de Pâques', 39: 'Ascension', 50: 'Lundi de Pentecôte' }[off] || null;
+}
 // décalage (en jours) du prochain trajet domicile-travail à l'heure `time`, vu depuis `today` à `nowHm` ; null si aucun jour coché
 function commuteOff(today, time, nowHm, days) {
   let off = toMin(time) > toMin(nowHm) ? 0 : 1;
