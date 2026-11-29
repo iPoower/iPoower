@@ -194,6 +194,15 @@ function expand(evs, from, to) {
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   return out.sort((a, b) => compare(a.s, b.s) || compare(String(a.uid || ''), String(b.uid || '')) || compare(a.e, b.e));
 }
+// Lieux de l'agenda qui désignent un lieu enregistré, jamais une adresse à chercher (texte entier, accents et casse ignorés) :
+// « À la maison », « Domicile », « Chez moi » → domicile ; « Au travail », « Bureau », « Boulot » → travail.
+// « Maison de la Culture d'Amiens » n'est pas concerné (le texte entier doit correspondre).
+function placeAlias(loc) {
+  const t = String(loc || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.!,;:'’"()\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(a |a la |chez |chez la )?(la )?(maison|domicile|moi|nous|home)$/.test(t)) return 'home';
+  if (/^(au |a mon |au mon )?(travail|boulot|bureau|taf|work)$/.test(t)) return 'work';
+  return null;
+}
 async function geocodeLoc(q) {
   const COUNTRY = /^(france|belgique|belgium|suisse|switzerland|luxembourg|deutschland|allemagne|españa|espagne|italia|italie|united kingdom|royaume-uni)$/i;
   const parts = q.split(',').map(x => x.trim()).filter(x => x && !COUNTRY.test(x));
@@ -203,6 +212,10 @@ async function geocodeLoc(q) {
     try {
       const j = await getJSON('https://data.geopf.fr/geocodage/search?limit=1&q=' + encodeURIComponent(c.slice(0, 200)));
       const f = j && j.features && j.features[0];
+      // Un lieu-dit (type « locality ») n'est retenu que si sa commune ou son code postal figure dans l'adresse saisie :
+      // « À la maison » ne devient plus le lieu-dit « La Maison » d'une commune à 700 km (constat du 29/11/2026).
+      const P = f && f.properties, fold = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      if (P && P.type === 'locality' && !(P.postcode && c.includes(P.postcode)) && !(P.city && fold(c).includes(fold(P.city)))) continue;
       if (f && f.properties && f.properties.score >= 0.5) return { lat: +f.geometry.coordinates[1].toFixed(4), lon: +f.geometry.coordinates[0].toFixed(4), label: f.properties.label };
     } catch (e) { /* suivant */ }
   }
@@ -373,7 +386,10 @@ async function calendarSync(out) {
       // R2-03 · Un rendez-vous HORAIRE « Disponible » (TRANSP:TRANSPARENT) non plus, sauf #trajet : ni route, ni alerte,
       // jamais l'origine du suivant. « Toute la journée » n'est pas concerné (l'agenda le marque « Disponible » par défaut).
       const free = e.transp === 'TRANSPARENT', noTrip = e.mode === 'pasdetrajet' || free && !e.start.allDay && e.mode !== 'trajet';
-      const g = noTrip ? null : geo[loc] !== undefined ? geo[loc] : (geo[loc] = await geocodeLoc(loc));
+      // lieu enregistré désigné par un mot (« À la maison », « Au travail ») : ses coordonnées (arrondies), sans géocodage
+      const alias = noTrip ? null : placeAlias(loc), aliasPt = alias && cfg ? (alias === 'home' ? (cfg.origins && cfg.origins[0]) || cfg.home : cfg.work) : null;
+      const g = noTrip ? null : alias ? (aliasPt && Number.isFinite(aliasPt.lat) && Number.isFinite(aliasPt.lon) ? { lat: rc(aliasPt.lat), lon: rc(aliasPt.lon), label: alias === 'home' ? 'Domicile' : 'Travail' } : null)
+        : geo[loc] !== undefined ? geo[loc] : (geo[loc] = await geocodeLoc(loc));
       events.push({ id: calendarEventId(e), t: e.title || 'Rendez-vous', s: e.s, e: e.e, allDay: !!e.start.allDay, loc, lat: g ? g.lat : null, lon: g ? g.lon : null, label: g ? g.label : null, mode: e.mode || null, ...(free ? { free: true } : {}) });
     }
     out.relay.calNoPlace = calNoPlace;
