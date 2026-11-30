@@ -48,7 +48,8 @@ function suite(api) {
     assert(/data-act="mount-due" data-car="carA">Montage effectué/.test(h) && /data-act="mount-due-plan"/.test(h), h);
   });
   check('bandeau : rien à signaler → chaîne vide', () => assert.strictEqual(html([car({ type: 'winter' })], '2026-11-30'), ''));
-  check('bandeau : texte saisi échappé', () => { const h = html([car({ model: '<img src=x>' }, { model: '"><script>' })], '2026-11-30'); assert(!/<img|<script|"><s/.test(h), h); });
+  check('bandeau : texte saisi échappé', () => { const h = html([car({ model: '<img src=x>' }, { model: '"><script>' })], '2026-11-30'); const text = h.replace(/<\/?(?:div|b|span|button)\b[^>]*>/g, '');   // retire le balisage attendu du bandeau
+    assert(!/[<>"]/.test(text) && text.includes('&lt;img src=x&gt;') && text.includes('&quot;&gt;&lt;script&gt;'), h); });
 }
 suite(load(src0));
 const demo = load(src0, true);
@@ -58,7 +59,7 @@ const mutants = [
   ['jour J signalé', s => s.replace("!(date < today)", "!(date <= today)")],
   ['estimation prioritaire sur le rendez-vous', s => s.replace('date = confirmed ? plan.appointmentDate : plan.date', 'date = plan.date || plan.appointmentDate')],
   ['monte hiver non exclue', s => s.replace(" || tire.type === 'winter'", '')],
-  ['texte non échappé', s => s.replace("+ (car.tire.model ? ' (' + car.tire.model + ')' : '')", "+ (car.tire.model ? ' (' + car.tire.model + ')' : '')").replace("esc((d.confirmed", "((d.confirmed")]
+  ['texte non échappé', s => s.replace("esc((d.confirmed", "((d.confirmed")]
 ];
 for (const [label, mut] of mutants) {
   const m = mut(src0); assert(m !== src0, 'mutation sans effet : ' + label);
