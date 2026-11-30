@@ -4905,6 +4905,8 @@ document.addEventListener('click', async e => {
   else if (a === 'demo-sel') startDemo(($('#demoSel') || {}).value || 'froid');
   else if (a === 'demo-off') { DEMO.on = false; rebuild(); renderAll(); refreshAll(); }
   else if (a === 'mount-open') mountOpen(t.dataset.car);
+  else if (a === 'mount-due') mountDueOpen(t.dataset.car);
+  else if (a === 'mount-due-plan') mountDueOpen(null);
   else if (a === 'mount-save') mountSave();
   else if (a === 'mount-cancel') { MOUNT_FORM = null; renderSeason(); }
   else if (a === 'labcar') { appSetCar(t.dataset.car); }
