@@ -113,6 +113,7 @@ function tripRouteState() {
 function tripPreflightHtml(route, car, origin, dest, departure) {
   const tire = car && car.tire;
   const tyreKnown = !!(tire && tire.type && !['unknown', 'none'].includes(tire.type) && (tire.model || tire.brand));
+  const mountDue = car ? winterMountDue(car, nowIn('Europe/Paris').slice(0, 10)) : null;
   const weather = RAW && RAW[UI.loc];
   const minutes = weather && weather.t ? Reliability.ageMin(weather.t) : null;
   const weatherFresh = !offlineNow() && Number.isFinite(minutes) && minutes >= 0 && minutes <= 30;
@@ -130,8 +131,9 @@ function tripPreflightHtml(route, car, origin, dest, departure) {
         : minutes == null ? 'Réception météo locale non vérifiée'
           : 'Dernière météo locale reçue il y a ' + (minutes < 1 ? '< 1' : Math.floor(minutes)) + ' min'],
     // Aucune voiture choisie : ne pas accuser une fiche incomplète (audit du 12/11/2026, monte pourtant renseignée).
-    ['pneus', !car ? 'voiture à choisir' : tyreKnown ? 'déclarés' : 'à compléter', !car
+    ['pneus', !car ? 'voiture à choisir' : mountDue ? 'pose hiver à confirmer' : tyreKnown ? 'déclarés' : 'à compléter', !car
       ? 'Choisis la voiture du trajet ci-dessus : sa monte sera contrôlée'
+      : mountDue ? 'Montage hiver prévu le ' + fmtDay(mountDue.date) + ' non confirmé · la monte enregistrée reste utilisée'
       : tyreKnown ? 'Monte déclarée pour ' + (car.short || car.name || 'le véhicule') + ' · pression et état à vérifier physiquement'
       : 'Monte ou modèle non renseigné · compléter la fiche du véhicule']
   ];
@@ -213,7 +215,7 @@ function renderTripView() {
   const intelligence = tyreIntelligenceHtml(S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar(), 'trajet', CX && wxTrips(CX.m).find(t => current && t.id === current.tripKey) || null);
   // Briefing copilote : avec la stratégie, sous le mur du MÊME trajet (audit PC du 20/11 : dans le formulaire, il semblait
   // décrire le nouveau trajet à démarrer).
-  const wall = tripWallHtml(radarTrip), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
+  const wall = mountDueHtml(S.cars, nowIn('Europe/Paris').slice(0, 10)) + tripWallHtml(radarTrip), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
   const html = `<div class="mod-h"><h2>TRAJET · MUR DES STANDS</h2><span class="src obs">contexte partagé Race Control</span></div>
     <div class="ln-slot">${loanFormHtml()}</div>
     <div class="pw-grid"><div class="pw-c">${wall}</div><div class="pw-s">${strat}</div><div class="pw-l"><div class="trip-form"><h3 class="pw-h">PARAMÈTRES DE COURSE</h3>

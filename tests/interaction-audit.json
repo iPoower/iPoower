@@ -323,6 +323,14 @@
     "suite": "e2e43-analyse.js",
     "result": "brouillon abandonné sans changement de pneus"
   },
+  "mount-due": {
+    "suite": "e2e161-trajet-pose-hiver.js",
+    "result": "Trajet : confirmation du montage hiver ouverte dans Saison pneus, rien enregistré avant le clic final"
+  },
+  "mount-due-plan": {
+    "suite": "e2e161-trajet-pose-hiver.js",
+    "result": "Trajet : Saison pneus ouverte pour corriger la date prévue, monte inchangée"
+  },
   "weather-details": {
     "suite": "e2e43-analyse.js",
     "result": "détails météo ouverts depuis le résumé Pneus"

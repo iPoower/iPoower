@@ -1,3 +1,34 @@
+// Pose hiver à confirmer (retour du 29/11/2026) : la date prévue est passée (rendez-vous confirmé, sinon montage estimé,
+// même règle que le compte à rebours de Saison pneus) et la monte enregistrée n'est toujours pas hiver. Lecture seule :
+// rien n'est déduit ni modifié, l'utilisateur confirme le montage ou corrige la date prévue.
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function winterMountDue(car, today) {
+  const plan = car && car.plan, tire = car && car.tire;
+  if (!plan || !plan.on || !tire || tire.type === 'winter' || !ISO_DAY.test(String(today || ''))) return null;
+  const confirmed = !!plan.appointmentConfirmed && !!plan.appointmentDate, date = confirmed ? plan.appointmentDate : plan.date;
+  if (!ISO_DAY.test(String(date || '')) || !(date < today)) return null;
+  return { date, confirmed, days: Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(date + 'T12:00:00Z')) / 864e5) };
+}
+function mountDueHtml(cars, today) {
+  const due = (cars || []).map(car => ({ car, d: winterMountDue(car, today) })).filter(x => x.d);
+  if (!due.length) return '';
+  const type = { summer: 'été', allseason: '4 saisons', unknown: 'type inconnu', none: 'aucun pneu' };
+  return due.map(({ car, d }) => {
+    const name = car.short || car.name || 'Voiture', model = [car.plan.brand, car.plan.model].filter(Boolean).join(' ') || 'pneus hiver';
+    return '<div class="note lv2 mount-due" role="status" data-car="' + esc(car.id) + '"><b>POSE HIVER À CONFIRMER · ' + esc(name) + '</b><span>' +
+      esc((d.confirmed ? 'Rendez-vous confirmé' : 'Montage prévu') + ' le ' + fmtDay(d.date) + ' (J+' + d.days + '), mais la monte enregistrée est toujours ' +
+        (type[car.tire.type] || car.tire.type) + (car.tire.model ? ' (' + car.tire.model + ')' : '') + '. Le briefing et les alertes utilisent cette monte. Si les ' +
+        model + ' sont posés, confirme le montage ; sinon, mets à jour la date prévue.') +
+      '</span><div class="chips"><button class="btn sm pri" data-act="mount-due" data-car="' + esc(car.id) + '"' + (DEMO.on ? ' disabled' : '') + '>Montage effectué</button>' +
+      '<button class="btn sm" data-act="mount-due-plan">Pas encore posés</button></div></div>';
+  }).join('');
+}
+// Raccourci : Saison pneus (onglet Analyse) avec le formulaire de confirmation déjà ouvert.
+function mountDueOpen(carId) {
+  chooseView('analyse');
+  if (carId) mountOpen(carId);
+  else { const el = $('#secSeason'); if (el) el.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }); }
+}
 /* Confirmation du montage : les champs restent un brouillon jusqu'au clic final. */
 let MOUNT_FORM = null;
 const mountIdentity = car => JSON.stringify([tyreStateOf(car).sig, car.plan, car.sets && car.sets.winter]);
