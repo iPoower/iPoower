@@ -41,7 +41,9 @@ function openSealedCfg(S) {
   }
   return null;
 }
-const STATIONS = [{ id: 'LFAQ', name: 'Albert-Bray', lat: 49.9715, lon: 2.6976 }, { id: 'LFAY', name: 'Amiens-Glisy', lat: 49.8730, lon: 2.3870 }];
+// LFAY ne publiait aucun METAR (aucune observation au 01/12/2026 depuis au moins le 28/11, même de jour) : remplacée par la
+// station publiant 24 h/24 la plus proche. Une station muette est signalée dans obs.json (relay.silent) au lieu de passer inaperçue.
+const STATIONS = [{ id: 'LFAQ', name: 'Albert-Bray', lat: 49.9715, lon: 2.6976 }, { id: 'LFOB', name: 'Beauvais-Tillé', lat: 49.4540, lon: 2.1130 }];
 let cfg = null; try { cfg = openCfg(); } catch (e) { console.log('Configuration illisible', e.message); }
 const ctx = { console, Math, Date, Intl, Map, Set, JSON }; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(dir, 'engine.js'), 'utf8') + ';this.E={makeModel,mergeArome,summarize,windowAssess,LV,ICE_LV,TYPE_LABEL,hasTires,f1,f0,addMin,toMin,nowIn,distKm,applyObs,wxFr,legPoints,legSeq,legCritical,isCommuteDay,frHoliday,validForecast};', ctx);
@@ -50,6 +52,57 @@ const E = ctx.E;
 let EV = null; try { const f = path.join(dir, 'evidence.js'); if (fs.existsSync(f)) { vm.runInContext(fs.readFileSync(f, 'utf8') + ';this.EV={evidenceEngine};', ctx); EV = ctx.EV; } } catch (e) { console.log('Moteur v2 indisponible', e.message); }
 const obsFile = path.join(dataDir, 'obs.json');
 const prev = fs.existsSync(obsFile) ? JSON.parse(fs.readFileSync(obsFile, 'utf8')) : { stations: {}, notified: null };
+
+// ---- textes des notifications : fonctions pures (tests/test_relay_texts.js) ----
+// Monte (retour du 01/12/2026) : la fiche des voitures du relais est figée au dernier chiffrement de sa configuration et ne suit
+// pas la confirmation faite dans l'app. Une monte non hiver avec un montage hiver prévu à une date passée est annoncée « à
+// confirmer », avec le verdict des deux montes. Le niveau retenu pour l'alerte et le titre reste celui de la fiche (le plus prudent).
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+function relayMountDue(c, today) {
+  const p = c && c.plan, t = c && c.tire;
+  if (!p || !p.on || !t || t.type === 'winter' || !ISO_DAY.test(String(today || ''))) return null;
+  const d = p.appointmentConfirmed && p.appointmentDate ? p.appointmentDate : p.date;
+  return ISO_DAY.test(String(d || '')) && d < today ? d : null;
+}
+function carLines(E, res, seq, today, withType) {
+  return res.map(({ c, w }) => {
+    const due = relayMountDue(c, today), lab = E.TYPE_LABEL[c.tire.type] || c.tire.type;
+    if (!due) return `${c.short}${withType ? ' (' + lab + ')' : ''} : ${E.LV[w.level].name} ${w.score}/100`;
+    const alt = { ...c, tire: { ...c.tire, type: 'winter', brand: c.plan.brand || '', model: c.plan.model || '' } }, w2 = E.windowAssess(alt, seq, 'trip');
+    return `${c.short} : monte à confirmer (pose hiver prévue le ${due.slice(8, 10)}/${due.slice(5, 7)}) · ${lab} ${E.LV[w.level].name} ${w.score}/100` +
+      (w2 ? ` · hiver ${E.LV[w2.level].name} ${w2.score}/100` : '');
+  });
+}
+const TYRE_NOTE = 'Pneus : fiche du relais, non mise à jour par l’app · le briefing de l’app fait foi';
+// Brouillard (retour du 01/12/2026) : le minimum prévu sur le trajet et la mesure de la station étaient juxtaposés sans heure ni
+// tendance (« brouillard 160 m » puis « visibilité 4900 m »). Chaque valeur dit maintenant sa nature, son heure et sa tendance.
+// Aucun nom de station ni distance : ntfy.sh est un serveur public.
+const hmParis = iso => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const visTxt = (E, m) => m >= 1000 ? E.f1(m / 1000).replace(/,0$/, '') + ' km' : Math.round(m) + ' m';
+function nearStation(E, stations, origin, nowMs) {
+  let best = null;
+  Object.values(stations || {}).forEach(s => { const l = s && s.last; if (!l || l.T == null || !origin || origin.lat == null) return;
+    const age = (nowMs - Date.parse(l.t)) / 6e4; if (!(age >= -10 && age <= 100)) return;
+    const d = E.distKm(origin, s); if (!best || d < best.d) best = { s, d }; });
+  return best ? best.s : null;
+}
+function stationLine(E, st) {
+  const l = st.last, t0 = Date.parse(l.t);
+  let txt = `Mesuré station proche à ${hmParis(l.t)} : ${E.f1(l.T)} °C${l.vis != null && l.vis < 5000 ? ', visibilité ' + l.vis + ' m' : ''}${l.wx ? ' · ' + E.wxFr(l.wx) : ''}`;
+  const low = (st.hist || []).slice(1).filter(o => o && o.vis != null && t0 - Date.parse(o.t) > 0 && t0 - Date.parse(o.t) <= 90 * 6e4)
+    .reduce((m, o) => !m || o.vis < m.vis ? o : m, null);
+  if (low && l.vis != null && low.vis < 1000 && l.vis >= 2 * low.vis) txt += ` · nappes : ${low.vis} m à ${hmParis(low.t)}, visibilité variable`;
+  return txt;
+}
+function visTrend(E, models, dep) {
+  const h0 = dep.slice(0, 13) + ':00';
+  const v = [0, 60, 120].map(k => E.addMin(h0, k)).map(t => { let m = null;
+    (models || []).forEach(M => { const i = M && M.byTime ? M.byTime.get(t) : null, x = i != null ? M.hs[i] : null; if (x && x.vis != null && (m == null || x.vis < m)) m = x.vis; });
+    return [t, m]; }).filter(([, m]) => m != null);
+  return v.length < 2 ? null : 'Visibilité prévue au départ : ' + v.map(([t, m]) => t.slice(11, 16) + ' ' + visTxt(E, m)).join(' · ');
+}
+const fogTxt = (E, sum, fog) => fog ? ' · brouillard jusqu’à ' + E.f0(sum.visMin) + ' m prévu sur le trajet' : '';
+// ---- fin des textes des notifications ----
 
 function parseMetar(raw) {
   const o = {}; const s = ' ' + raw + ' ';
@@ -421,6 +474,8 @@ async function calendarSync(out) {
   const force = process.env.FORCE_PUSH === '1';
   // diagnostic public, sans aucune donnée personnelle
   out.relay = { cfg: cfg ? 'ok' : (process.env.RC_KEY ? 'illisible' : 'absent'), force, at: now };
+  { const silent = STATIONS.filter(st => !(out.stations[st.id] && out.stations[st.id].hist && out.stations[st.id].hist.length)).map(st => st.id);
+    if (silent.length) { out.relay.silent = silent; console.log('Station(s) sans observation sur 6 h :', silent.join(', ')); } }
   // L'agenda est lu AVANT l'alerte du matin : ses jours de congé (#conges) et jours travaillés (#travail) en décident.
   // Agenda injoignable : dernière copie chiffrée. Rien de ces jours n'est écrit dans obs.json (public) ni dans les journaux.
   const cal = await calendarSync(out), evs = cal && cal.events, workDays = cal || previousCalendarDays();
@@ -468,12 +523,14 @@ async function calendarSync(out) {
       const go = force || (alert && (first || worse) && M.sent < 3);
       M.checks++;
       if (go) {
-        const st = Object.values(out.stations).find(s => s.last && s.last.T != null);
+        const st = nearStation(E, out.stations, origins[0], Date.now());
         const tag = !force && !first ? '⚠️ Aggravation · ' : '';
         const title = `${tag}${E.LV[worst].emoji} ${E.LV[worst].name} · départ ${cfg.dep} · trajet du matin`;  // aucun nom de lieu (ntfy.sh est un serveur public)
-        const lines = res.map(r => `${r.c.short} (${E.TYPE_LABEL[r.c.tire.type]}) : ${E.LV[r.w.level].name} ${r.w.score}/100`);
-        lines.push(`Min ${E.f1(sum.Tmin)} °C · chaussée est. ${E.f1(sum.TrMin)} °C · verglas ${E.ICE_LV[ice].toLowerCase()}${fog ? ' · brouillard ' + E.f0(sum.visMin) + ' m' : ''}`);
-        if (st) lines.push(`Mesuré station proche : ${E.f1(st.last.T)} °C${st.last.vis != null && st.last.vis < 5000 ? ', visibilité ' + st.last.vis + ' m' : ''}${st.last.wx ? ' · ' + E.wxFr(st.last.wx) : ''}`);
+        const lines = carLines(E, res, seq, today, true);
+        lines.push(`Min ${E.f1(sum.Tmin)} °C · chaussée est. ${E.f1(sum.TrMin)} °C · verglas ${E.ICE_LV[ice].toLowerCase()}${fogTxt(E, sum, fog)}`);
+        if (st) lines.push(stationLine(E, st));
+        const vt = fog || (sum.visMin != null && sum.visMin < 1000) ? visTrend(E, As, dep) : null; if (vt) lines.push(vt);
+        lines.push(TYRE_NOTE);
         const r = await fetch('https://ntfy.sh/', { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ topic: cfg.ntfy, title, message: lines.join('\n'), priority: worst >= 3 ? 5 : worst >= 2 || !first ? 4 : 3, tags: ['car'], click: cfg.site }) });
         console.log('ntfy', r.status); out.relay.ntfy = r.status;
@@ -502,9 +559,10 @@ async function calendarSync(out) {
         if ((worst >= 2 || fog || ice >= 1) && (notified[key] == null || worst > notified[key])) {
           const cr = E.legCritical(seq, cars);
           const title = `📅 ${E.LV[worst].emoji} ${E.LV[worst].name} · ${leg.k === 'ret' ? 'retour' : 'trajet'} agenda, départ ${leg.dep.slice(11, 16)}`;
-          const lines = [`${Math.round(leg.km)} km · ~${leg.min} min${leg.routed ? '' : ' (estimé)'}`, ...res.map(r => `${r.c.short} : ${E.LV[r.w.level].name} ${r.w.score}/100`),
-            `Min ${E.f1(sum.Tmin)} °C · chaussée est. ${E.f1(sum.TrMin)} °C · verglas ${E.ICE_LV[ice].toLowerCase()}${fog ? ' · brouillard ' + E.f0(sum.visMin) + ' m' : ''}`];
+          const lines = [`${Math.round(leg.km)} km · ~${leg.min} min${leg.routed ? '' : ' (estimé)'}`, ...carLines(E, res, seq, now.slice(0, 10), false),
+            `Min ${E.f1(sum.Tmin)} °C · chaussée est. ${E.f1(sum.TrMin)} °C · verglas ${E.ICE_LV[ice].toLowerCase()}${fogTxt(E, sum, fog)}`];
           if (cr && cr.q.f > 0 && cr.q.f < 1) lines.push(`Point le plus délicat : km ${Math.round(cr.q.f * leg.km)} vers ${cr.q.t.slice(11, 16)}`);
+          lines.push(TYRE_NOTE);
           const r = await fetch('https://ntfy.sh/', { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ topic: cfg.ntfy, title, message: lines.join('\n'), priority: worst >= 3 ? 5 : 4, tags: ['calendar'], click: cfg.site }) });
           if (r.ok) out.calNotified[key] = worst;
