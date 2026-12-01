@@ -76,6 +76,11 @@ check('configuration chiffrée lue', a.obs && a.obs.relay && a.obs.relay.cfg ===
 check('agenda synchronisé', a.obs && a.obs.relay.cal === 'ok' && a.obs.relay.calLegs > 0, a.obs && `${a.obs.relay.calLegs} trajets`);
 check('tous les trajets routés', a.obs && a.obs.relay.calRouted === a.obs.relay.calLegs);
 check('alerte du matin envoyée (jour de trajet, brouillard)', morningPushes(a.out) === 1 && a.obs.morning.sent === 1);
+{ const push = (a.out.match(/>>> PUSH [^\n]*trajet du matin[^\n]*/) || [''])[0];
+  // 01/12/2026 : minimum de visibilité nommé « prévu sur le trajet », rappel que la fiche pneus du relais ne suit pas l'app,
+  // station muette signalée (le METAR simulé est vide) au lieu de passer inaperçue
+  check('notification du matin : brouillard « prévu sur le trajet », rappel « l’app fait foi », stations muettes signalées',
+    /prévu sur le trajet/.test(push) && /app fait foi/.test(push) && JSON.stringify(a.obs.relay.silent) === '["LFAQ","LFOB"]', push.slice(0, 400) + ' · ' + JSON.stringify(a.obs.relay.silent)); }
 { const v2 = a.obs && a.obs.morning && a.obs.morning.v2, keys = v2 ? Object.keys(v2).sort().join(',') : '';
   check('mode fantôme v2 : verdict brouillard enregistré (niveaux seuls, aucun lieu), notification inchangée', !!v2 && v2.fog >= 2 && keys === 'at,contra,fog,trust,v1fog' && a.obs.morning.v2max >= 2 && morningPushes(a.out) === 1 && /Fantôme v2 : brouillard/.test(a.out), JSON.stringify(v2)); }
 const inv = run('2026-10-05T05:50:00+02:00', 'invalide');
