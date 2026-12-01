@@ -4563,7 +4563,7 @@ function renderAll() {
   APP_CONTEXT.calendarLegs = null;
   try {
     appRefreshContext(); recordJournal();
-    renderView(); renderTripView(); renderTripSummary(); renderGps(); renderDecisionCore(); renderStatus(); renderLocChips(); renderDayContext(); renderSrc(); renderNotice(); renderBanners(); renderBrfCore(); renderCal(); renderCurrent(); renderWeatherLink(); renderTenue(); renderTip(); renderCars(); renderBrief(); renderCompare(); renderStage(); renderIce(); renderChartShell(); renderDays(); renderRadar(); renderAir(); renderSeason(); renderJournal(); renderAlerts();
+    renderView(); renderTripView(); renderTripSummary(); renderGps(); renderDecisionCore(); renderDriveLate(); renderStatus(); renderLocChips(); renderDayContext(); renderSrc(); renderNotice(); renderBanners(); renderBrfCore(); renderCal(); renderCurrent(); renderWeatherLink(); renderTenue(); renderTip(); renderCars(); renderBrief(); renderCompare(); renderStage(); renderIce(); renderChartShell(); renderDays(); renderRadar(); renderAir(); renderSeason(); renderJournal(); renderAlerts();
     renderWx(); renderLab(); renderDebrief(); renderGarage(); labThermTick(false); roadSync(); renderF1Pure(); renderWeatherStationButton(); renderWeatherStation();
   } finally {
     APP_CONTEXT.rendering = false; renderAll.view = UI.view;
@@ -4623,6 +4623,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act;
   if (LOCKED_WRITE_ACTS.has(a) && lockedWriteRefused(t)) return;   // D1 : rien n'est écrit tant que l'app est verrouillée
+  if (a === 'drive-late') { driveLateAct(); return; }   // sauvegarde en retard : reconnexion dans le geste, sinon panneau Sauvegarde
   if (a.startsWith('station-') && await weatherStationAction(a, t)) return;
   if (a === 'cal-origin-open') { calendarOriginOpen(t.dataset.key); return; }
   if (a === 'cal-origin-close') { calendarOriginClose(); return; }

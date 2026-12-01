@@ -245,6 +245,62 @@ function driveBackupSummary() {
   const s = driveBadgeState();
   return { ok: s.key === 'synced' || s.key === 'sending', text: 'Sauvegarde Drive · ' + s.label + ' · ' + driveCopyText() };
 }
+/* sauvegarde-en-retard:début — alerte visible (constat du 29/11/2026 : « copie non vérifiée sur cet appareil » et « 1 modif
+   non sauvegardée depuis 9 jours » restés inaperçus dans le badge). Pure : entrées = état du badge et maintenant (ms),
+   sortie = null ou { niveau, texte }. Testée hors navigateur ; aucune lecture ni écriture du stockage ici. */
+const DRIVE_LATE_MS = 48 * 3600e3, DRIVE_LATE_SEVERE_MS = 7 * 864e5;
+// Durée lisible : heures jusqu'à 72 h (« 49 h »), puis jours entiers (« 9 jours »). Jamais arrondie vers le haut.
+function driveLateAge(ms) { const h = Math.floor(ms / 36e5); return h < 72 ? h + ' h' : Math.floor(ms / 864e5) + ' jours'; }
+function driveLateAlert(b, now) {
+  if (!b || !b.configured || b.demo || !b.unlocked || !Number.isFinite(now) || now <= 0) return null;
+  const t = v => Number.isFinite(v) && v > 0 && v <= now ? v : 0;   // date inconnue ou dans le futur : jamais une durée
+  const n = Number.isInteger(b.pending) && b.pending > 0 ? b.pending : 0, copy = t(b.syncedAt);
+  const since = n ? t(b.pendingSince) : 0, data = t(b.dataSince);
+  const late = since && now - since > DRIVE_LATE_MS ? now - since : 0;
+  const never = !copy && data && now - data > DRIVE_LATE_MS ? now - data : 0;
+  if (!late && !never) return null;
+  const s = n > 1 ? 's' : '', out = [];
+  if (late) out.push(n + ' modification' + s + ' non sauvegardée' + s + ' sur Google Drive depuis ' + driveLateAge(late) + ' : ' + (n > 1 ? 'elles ne sont' : 'elle n’est') + ' que sur cet appareil.');
+  else if (n) out.push(n + ' modification' + s + ' en attente d’envoi' + (since ? ' depuis ' + driveLateAge(now - since) : '') + '.');
+  out.push(copy ? 'Dernière copie vérifiée il y a ' + driveLateAge(now - copy) + '.'
+    : 'Aucune copie vérifiée sur cet appareil' + (never ? ', alors que des données existent depuis ' + driveLateAge(never) : '') + '.');
+  return { niveau: Math.max(late, never) > DRIVE_LATE_SEVERE_MS ? 3 : 2, texte: out.join(' ') };
+}
+/* sauvegarde-en-retard:fin */
+// Entrées de l'alerte, lues sans rien écrire : badge (mémoire déjà chiffrée de l'appareil) et première donnée datée
+// (horodatages des saisies tenus pour la synchronisation, modifications en attente). Aucune date inventée.
+function driveLateInput() {
+  driveBadgeLoad();
+  const B = DRIVE_BADGE, dates = [B.pendingSince, ...B.list.map(x => x && x.at)];
+  try {
+    const stamps = JSON.parse(lsGet(typeof SyncMerge === 'object' && SyncMerge && SyncMerge.STAMPS || 'twrc.editstamps.v1') || 'null');
+    if (stamps && typeof stamps === 'object') dates.push(...Object.values(stamps));
+  } catch { /* horodatages illisibles : seule la file d'attente date les données */ }
+  const known = dates.filter(driveTime);
+  return { configured: !!DRIVE_UI.config, demo: !!(typeof DEMO === 'object' && DEMO && DEMO.on), unlocked: !!(window.TWRC_VAULT && window.TWRC_VAULT.mode === 'vault'),
+    syncedAt: B.syncedAt, pending: B.pending, pendingSince: B.pendingSince, dataSince: known.length ? Math.min(...known) : 0 };
+}
+// Bandeau (Pneus et Trajet) : texte factuel et un seul bouton, vers les commandes existantes du badge.
+function driveLateHtml() {
+  const a = driveLateAlert(driveLateInput(), Date.now()); if (!a) return '';
+  const reconnect = driveBadgeState().act === 'reconnect';
+  return '<div class="note lv' + a.niveau + ' drive-late" role="status" data-niveau="' + a.niveau + '"><b>SAUVEGARDE DRIVE EN RETARD</b><span>' + esc(a.texte) +
+    '</span><div class="chips"><button type="button" class="btn sm pri" data-act="drive-late">' + esc(reconnect ? DRIVE_RECONNECT : 'Ouvrir Sauvegarde') + '</button></div></div>';
+}
+// Appui : reconnexion dans le geste quand Google est prêt (même commande que le badge), sinon panneau Sauvegarde existant
+// (« Sauvegarder maintenant », préparation de Google, conflit à trancher).
+function driveLateAct() {
+  if (driveBadgeState().act === 'reconnect' && driveReconnect()) { renderDriveSync(); return; }
+  driveOpenBackup();
+}
+// Accueil (Pneus) : emplacement sous la synthèse, créé à la demande ; vide et masqué sur les autres onglets.
+function renderDriveLate() {
+  const core = document.getElementById('decisionCore'); if (!core) return;
+  let el = document.getElementById('driveLate');
+  const html = UI.view === 'pneus' ? driveLateHtml() : '';
+  if (!el) { if (!html) return; el = document.createElement('div'); el.id = 'driveLate'; el.className = 'notes drive-late-slot'; core.after(el); }
+  el.hidden = !html; if (renderDriveLate.last !== html) { el.innerHTML = html; renderDriveLate.last = html; }   // même texte : bouton et focus conservés
+}
 // Catégorie par clé, pour le seul compteur « N modifs en attente » : ce qui est envoyé, et quand, reste
 // décidé par DriveSync. Saisies de l'utilisateur : réglages (Garage, compteur, pneus, entretien, réglages ;
 // sauf le journal météo du matin, calculé) et débriefs (journal des trajets du contexte). Toute autre clé est
@@ -353,6 +409,7 @@ function renderDriveBadge() {
     b.replaceChildren(...[span('db-ic', s.icon), ' ', span('db-tx', label), at ? span('db-at', ' · ' + at) : null, tail ? span('db-tail', ' · ' + tail) : null].filter(Boolean));
   }
   b.title = s.hint; b.setAttribute('aria-label', 'Sauvegarde Google Drive : ' + s.text + '. ' + s.hint);
+  renderDriveLate();   // l'âge des modifications progresse aussi dans l'alerte de l'accueil
 }
 function driveOpenBackup() {
   const d = document.getElementById('settings'); if (!d) return;

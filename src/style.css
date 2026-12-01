@@ -1929,3 +1929,6 @@ html.dv-on, html.dv-on body { overflow: hidden; }
 .press-fc .btn { min-height: 44px; }
 .press-dep { display: grid; gap: 4px; margin: 4px 0 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--lv, var(--line2)); background: var(--lv-soft, var(--panel2)); }
 .press-dep small { color: var(--fg2); font-size: 12px; } .press-dep .btn { min-height: 44px; justify-self: start; }
+/* Sauvegarde Drive en retard (accueil Pneus et onglet Trajet) : le bouton passe sous le texte, rien ne déborde. */
+.drive-late-slot { margin: 8px 0 0; } .drive-late-slot[hidden] { display: none; }
+.drive-late .chips { flex: 1 0 100%; } .drive-late .btn { min-height: 44px; max-width: 100%; white-space: normal; }
