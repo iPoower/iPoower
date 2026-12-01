@@ -4678,6 +4678,7 @@ document.addEventListener('click', async e => {
   // Onglet Trajet · feuille de route, arrivée par la clôture existante, créneau de départ et briefing copilote.
   else if (a === 'fr-open') { FR.open = FR.open === t.dataset.key ? null : t.dataset.key; renderTripSummary();
     const back = document.querySelector('#secTripSummary [data-act=fr-open][data-key="' + CSS.escape(t.dataset.key) + '"]'); if (back) back.focus({ preventScroll: true }); }
+  else if (a === 'fr-day') { FR.day = !FR.day; renderTripSummary(); const b = document.querySelector('#secTripSummary [data-act=fr-day]'); if (b) b.focus({ preventScroll: true }); }
   else if (a === 'fr-focus') { FR.focus = t.dataset.key || null; FR.open = null; renderAll();
     const w = document.querySelector('#secTrip .pw-wall'); if (w && FR.focus) w.scrollIntoView({ behavior: scrollBehavior(), block: 'start' }); }
   else if (a === 'trip-ret-dest') { if (!tripReturnChoose(t.dataset.key, t.dataset.id)) commandFeedback(t, 'Choix impossible : trajet déjà parti ou plus disponible'); rebuild(); renderAll();

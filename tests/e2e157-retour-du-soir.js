@@ -47,6 +47,10 @@ async function run(b, dev) {
     const go = await p.evaluate(() => { const g = tripDayList().find(x => /\|go$/.test(x.t.key));
       appAction(() => { USER_STORE.state.done[g.t.key] = { how: 'confirmé', at: Date.now() - 780 * 60e3, exp: Date.now() + 86400e3 }; });
       UI.view = 'trajet'; rebuild(); renderAll(); return { key: g.t.key, done: JSON.stringify(USER_STORE.state.done[g.t.key]) }; }); await s.settle(3);
+    // Soir (01/12/2026) : journée repliée par défaut, « Arrivé ailleurs » y reste proposé ; la feuille complète s'ouvre d'un geste.
+    const foldedB = await p.locator(`#secTripSummary .fr-done [data-act=fr-arrived-at][data-id="${PLACE_B.id}"]`).count();
+    check(`${dev} · 20:23, journée repliée : « Arrivé ailleurs : ${PLACE_B.name} » proposé sans ouvrir la feuille`, foldedB === 1, String(foldedB));
+    await p.locator('#secTripSummary [data-act=fr-day]').first().click(); await s.settle(2);
     const r = await card(p, 'ret');
     check(`${dev} · retour parti non confirmé : « Confirmer mon arrivée » (domicile) et « Arrivé ailleurs : ${PLACE_B.name} »`, /Confirmer mon arrivée/.test(r.text) && r.elsewhere.some(e => e.id === PLACE_B.id) && !r.elsewhere.some(e => e.id === r.to) && /Arrivé ailleurs/.test(r.text), JSON.stringify(r));
     await p.evaluate(() => { UI.view = 'gps'; renderAll(); }); await s.settle(2);

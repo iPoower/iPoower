@@ -1932,3 +1932,10 @@ html.dv-on, html.dv-on body { overflow: hidden; }
 /* Sauvegarde Drive en retard (accueil Pneus et onglet Trajet) : le bouton passe sous le texte, rien ne déborde. */
 .drive-late-slot { margin: 8px 0 0; } .drive-late-slot[hidden] { display: none; }
 .drive-late .chips { flex: 1 0 100%; } .drive-late .btn { min-height: 44px; max-width: 100%; white-space: normal; }
+/* Feuille de route · soir (01/12/2026) : trajet du lendemain en tête, journée bouclée repliée */
+.fr-next { display: flex; flex-direction: column; margin-bottom: 12px; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; background: var(--panel2); }
+.fr-next-body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; min-width: 0; }
+.fr-next-body b { font: 700 18px/1.2 var(--f-disp); overflow-wrap: anywhere; }
+.fr-next-body small { color: var(--fg2); overflow-wrap: anywhere; }
+.fr-tips { margin: 2px 0 4px; padding-left: 18px; } .fr-tips li { margin: 2px 0; }
+.fr-done .fr-sum small { color: var(--fg2); }

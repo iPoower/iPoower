@@ -50,12 +50,19 @@ async function run(b, dev) {
       UI.view = 'trajet'; rebuild(); renderAll();
       return { go: go.t.key, done: JSON.stringify(USER_STORE.state.done[go.t.key]), home: (homeExact() || {}).id };
     }); await q.settle(3);
+    // Soir (01/12/2026) : journée bouclée repliée par défaut, arrivée PRÉSUMÉE à l'affichage, rien d'écrit ; la confirmation
+    // reste dans la ligne repliée (même commande, cible ≥ 44 pt) et la feuille complète s'ouvre avec « Voir la journée ».
+    const folded = await pp.evaluate(() => { const d = document.querySelector('#secTripSummary .fr-done'), b = d && d.querySelector('[data-act=fr-arrived]');
+      return { text: d && d.innerText, h: b && b.getBoundingClientRect().height, cards: document.querySelectorAll('#secTripSummary .fr-card').length, done: Object.keys(USER_STORE.state.done || {}).filter(k => /\|ret$/.test(k)).length }; });
+    check(`${dev} · à 20:23, journée bouclée repliée : arrivée présumée vers 16:40 (rien d’écrit), confirmation ≥ 44 pt disponible`,
+      /JOURNÉE BOUCLÉE/.test(folded.text || '') && /arrivée présumée vers 16:40/.test(folded.text || '') && folded.h >= 44 && folded.cards === 0 && folded.done === 0, JSON.stringify(folded));
+    await pp.locator('#secTripSummary [data-act=fr-day]').first().click(); await q.settle(2);
     const before = await pp.evaluate(() => {
       const b = document.querySelector('#secTripSummary [data-act=fr-arrived]'), c = b && b.closest('.fr-card');
       return { key: b && b.dataset.key, text: c && c.innerText, h: b && b.getBoundingClientRect().height,
         opacity: c && getComputedStyle(c).opacity, expanded: c && c.querySelector('.fr-head').getAttribute('aria-expanded') };
     });
-    check(`${dev} · à 20:23, action visible dans le retour de la feuille fermée malgré l’expiration du bandeau`, !((await state(pp)).card) && /\|ret$/.test(before.key || '') && /ARRIVÉE NON CONFIRMÉE/.test(before.text || '') && /Confirmer mon arrivée/.test(before.text || '') && before.expanded === 'false', JSON.stringify(before));
+    check(`${dev} · à 20:23, action visible dans le retour de la feuille fermée malgré l’expiration du bandeau`, !((await state(pp)).card) && /\|ret$/.test(before.key || '') && /ARRIVÉE PRÉSUMÉE VERS 16:40 · NON CONFIRMÉE/.test(before.text || '') && /Confirmer mon arrivée/.test(before.text || '') && before.expanded === 'false', JSON.stringify(before));
     check(`${dev} · confirmation : cible ≥ 44 pt, carte pleinement lisible, heure de confirmation annoncée`, before.h >= 44 && before.opacity === '1' && /heure de confirmation sera enregistrée/.test(before.text || ''), JSON.stringify(before));
     const guard = await pp.evaluate(({ go, ret }) => {
       const saved = JSON.stringify(USER_STORE.state), stale = tripDayConfirmArrival(go), unchanged = saved === JSON.stringify(USER_STORE.state);
@@ -83,7 +90,7 @@ async function run(b, dev) {
         go: JSON.stringify(USER_STORE.state.done[go]), noStart: !e || !e.start, again: tripDayConfirmArrival(key),
         focused: document.activeElement && document.activeElement.dataset.act === 'fr-open', n: USER_STORE.state.debrief.entries.filter(e => e.key === key).length };
     }, { key: before.key, go: original.go });
-    check(`${dev} · hors ligne sans GPS : même clôture, lieu domicile confirmé, heure 20:23, aller conservé, aucun départ inventé ni doublon`, after.done.includes(before.key) && (after.journal.includes(before.key) || !after.writable) && after.conf && after.conf.id === original.home && closed.state === 'done' && /ARRIVÉE CONFIRMÉE À 20:23/.test(closed.text || '') && closed.at >= q.T0 && closed.at < q.T0 + 60000 && closed.go === original.done && closed.noStart && !closed.again && closed.n <= 1, JSON.stringify({ after, closed }));
+    check(`${dev} · hors ligne sans GPS : même clôture, lieu domicile confirmé, heure 20:23 distinguée de l’arrivée prévue 16:40, aller conservé, aucun départ inventé ni doublon`, after.done.includes(before.key) && (after.journal.includes(before.key) || !after.writable) && after.conf && after.conf.id === original.home && closed.state === 'done' && /ARRIVÉE CONFIRMÉE · PRÉVUE 16:40 · CONFIRMÉE À 20:23/.test(closed.text || '') && closed.at >= q.T0 && closed.at < q.T0 + 60000 && closed.go === original.done && closed.noStart && !closed.again && closed.n <= 1, JSON.stringify({ after, closed }));
     check(`${dev} · bouton retiré et focus rendu à la spéciale après confirmation`, await pp.locator('#secTripSummary [data-act=fr-arrived]').count() === 0 && closed.focused);
     await pp.evaluate(async () => { await window.TWRC_VAULT.flush(); if (window.TWRC_VAULT.pendingWrites || window.TWRC_VAULT.error) throw new Error('enregistrement non confirmé'); });
     await q.c.setOffline(false); await pp.reload(); await q.settle(8); await pp.evaluate(() => { UI.view = 'trajet'; renderAll(); }); await q.settle(3);
