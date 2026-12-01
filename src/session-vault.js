@@ -280,8 +280,10 @@ const SessionVault = (() => {
     async function writeVerified(vals, salt, guard, evictCaches = true) {
       requireLocks();
       const key = st.key, signal = raw.getItem(LOCK_SIGNAL), previous = raw.getItem(VAULT);
+      // Fin de session (expiration ou verrouillage, ici ou dans un autre onglet) : clé de session effacée ou signal durable changé.
+      const ended = () => st.key !== key || raw.getItem(LOCK_SIGNAL) !== signal;
       const active = () => {
-        if (st.key !== key || raw.getItem(LOCK_SIGNAL) !== signal) throw Object.assign(new Error('Session modifiée.'), { cancelled: true });
+        if (ended()) throw Object.assign(new Error('Session modifiée.'), { cancelled: true });
         if (guard) guard();
       };
       active();
@@ -297,13 +299,18 @@ const SessionVault = (() => {
         keysOf(raw).filter(k => isApp(k) && CACHE(k)).forEach(k => { try { raw.removeItem(k); } catch (x) { /* rien */ } });
         active(); put(raw, VAULT, out.sealed);
       }
+      let verified = false;
       try {
-        const back = await open(JSON.parse(raw.getItem(VAULT)), key, crypto); active();
-        if (!same(back.values, vals) || raw.getItem(VAULT) !== out.sealed) throw new Error('Coffre relu différent.');
+        const back = await open(JSON.parse(raw.getItem(VAULT)), key, crypto);
+        verified = same(back.values, vals) && raw.getItem(VAULT) === out.sealed; active();
+        if (!verified) throw new Error('Coffre relu différent.');
       } catch (e) {
         // Ne jamais annuler le commit d'un autre onglet. Une écriture dont nous
-        // sommes encore propriétaires revient aux octets précédents.
-        if (raw.getItem(VAULT) === out.sealed) {
+        // sommes encore propriétaires revient aux octets précédents, sauf si elle
+        // a été relue identique et que la session a pris fin pendant la relecture :
+        // plus aucune écriture après l'expiration ou le verrouillage, et jamais un
+        // sceau plus ancien (n inférieur) par-dessus un sceau vérifié.
+        if (raw.getItem(VAULT) === out.sealed && !(verified && ended())) {
           try { put(raw, VAULT, previous); }
           catch (rollback) { throw Object.assign(new Error('Vérification interrompue : conserve la copie de récupération.'), { recoveryPending: true }); }
         }
