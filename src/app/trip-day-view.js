@@ -2,7 +2,7 @@
 // Lecture des trajets déjà construits (BRF_SHOWN, BRF_TRIPS, trajets du jour reconstruits) : aucune autre source de vérité.
 // Écritures : arrivée par closeTrip (même clôture que le GPS) et départ décalé d'un trajet SAISI par la fonction existante.
 // Les trajets domicile-travail et agenda restent en simulation : leur horaire vient des réglages ou de l'agenda.
-const FR = { open: null, focus: null };
+const FR = { open: null, focus: null, day: false };
 const SLOT = { key: null, sel: null, undo: null };
 const BRIEF = { playing: false, idx: -1, rate: 1, key: null, gen: 0 };
 const TRIP_LV_NAMES = ['RAS', 'VIGILANCE', 'PRUDENCE', 'DANGER'];
@@ -61,6 +61,51 @@ function tripDayList() {
     else if (!nextSeen) { state = 'next'; nextSeen = true; }
     return { t, n: i + 1, state, at: d && Number.isFinite(d.at) ? d.at : null, risk: tripLv(t), size: tripKmMin(t) };
   });
+}
+// Soir de la feuille de route (retour du 01/12/2026, iPhone chez soi à 21:52) : sur iPhone, l'app web ne suit pas la position en
+// arrière-plan, donc un retour non détecté restait « PARTIE · ARRIVÉE NON CONFIRMÉE » toute la soirée et la journée finie masquait
+// le trajet du lendemain. Choix du propriétaire : arrivée PRÉSUMÉE à l'affichage seulement (rien n'est écrit, le journal n'est
+// jamais rempli à sa place), une heure après l'arrivée prévue ; journée repliée ; trajet du lendemain en tête.
+const FR_PRESUME_MIN = 60;
+function tripPresumed(x, now) {
+  return !!(x && x.state === 'past' && x.t && x.t.src !== 'loan' && typeof x.t.arr === 'string' && /T\d{2}:\d{2}/.test(x.t.arr) && liveMin(x.t.arr, now) >= FR_PRESUME_MIN);
+}
+// Journée bouclée : plus rien à venir ni en cours, chaque trajet parti est clos ou présumé arrivé (prêts compris).
+function tripDayEvening(list, now) {
+  return Array.isArray(list) && list.length > 0 && list.every(x => ['done', 'cancel'].includes(x.state) || tripPresumed(x, now) || x.t.src === 'loan' && x.state === 'past' && (!x.t.arr || x.t.arr <= now));
+}
+// Arrivée confirmée longtemps après l'heure prévue : l'heure affichée est celle de la confirmation, pas de l'arrivée.
+function tripDoneLabel(x) {
+  const at = x.at ? hmLocal(x.at) : '', arr = tripHm(x.t.arr);
+  const late = x.at && arr && typeof localTs === 'function' && liveMin(x.t.arr, localTs(x.at)) > FR_PRESUME_MIN;
+  return late ? '✓ ARRIVÉE CONFIRMÉE · PRÉVUE ' + arr + ' · CONFIRMÉE À ' + at : '✓ ARRIVÉE CONFIRMÉE' + (at ? ' À ' + at : '');
+}
+// Action d'arrivée : même commande dans la carte et dans la journée repliée ; présumée = bouton secondaire, rien d'écrit d'office.
+function tripArrivalActionHtml(x, presumed) {
+  return '<div class="fr-arrival"><button type="button" class="btn' + (presumed ? '' : ' pri') + '" data-act="fr-arrived" data-key="' + esc(x.t.key) + '">✓ Confirmer mon arrivée</button><small>' +
+    (presumed ? 'Arrivée présumée à l’affichage seulement : rien n’est enregistré sans ta confirmation. ' : '') + 'L’heure de confirmation sera enregistrée.</small>' + tripReturnHtml(x, true) + '</div>';
+}
+// Préparation du lendemain, d'après la météo du parcours déjà calculée (summarize) : constats, jamais un feu vert.
+function tripPrepTips(sum) {
+  if (!sum) return [];
+  const tips = [];
+  if ((sum.iceMax || 0) >= 1 || sum.Tmin != null && sum.Tmin <= 1) tips.push('Gel possible : prévois une dizaine de minutes de dégivrage');
+  if (sum.visMin != null && sum.visMin < 1000) tips.push('Brouillard prévu (' + Math.round(sum.visMin) + ' m) : feux de brouillard et marge');
+  return tips;
+}
+function tripTomorrowHtml(now) {
+  const t = APP_CONTEXT.snapshot && APP_CONTEXT.snapshot.nextTrip;
+  if (!t || typeof t.dep !== 'string' || t.dep <= now || liveMin(now, t.dep) > 18 * 60) return '';
+  const day = t.dep.slice(0, 10) === now.slice(0, 10) ? 'CE SOIR' : 'DEMAIN', to = appTripPlace(t, 'to'), from = appTripPlace(t, 'from');
+  const route = (from && from.name || t.from || 'Départ') + ' → ' + (to && to.name || t.to || 'Destination');
+  const risk = tripLv(t), sum = t.seq && typeof summarize === 'function' ? summarize(t.seq) : null;
+  const wx = sum ? [sum.Tmin != null ? 'min ' + f1(sum.Tmin) + ' °C' : '', sum.TrMin != null ? 'chaussée est. ' + f1(sum.TrMin) + ' °C' : '', sum.visMin != null && sum.visMin < 5000 ? 'visibilité ' + Math.round(sum.visMin) + ' m' : ''].filter(Boolean).join(' · ') : '';
+  const tips = tripPrepTips(sum), car = typeof appCarLabel === 'function' ? appCarLabel().text : '';
+  return '<section class="fr-next" aria-label="Prochain trajet"><div class="fr-band"><span>' + day + ' · ' + esc(fmtDay(t.dep.slice(0, 10)).toUpperCase()) + '</span><span>' + esc(tripHm(t.dep)) + '</span></div>' +
+    '<div class="fr-next-body"><b>' + esc(route) + '</b>' + (car ? '<small>🚗 ' + esc(car) + '</small>' : '') +
+    (risk ? '<span class="fr-worst" data-lv="' + risk.lv + '">' + TRIP_LV_NAMES[risk.lv] + (risk.why ? ' · ' + esc(risk.why) : '') + '</span>' : '<small>Verdict en attente : météo du parcours pas encore reçue.</small>') +
+    (wx ? '<small>' + esc(wx) + ' · prévisions</small>' : '') + (tips.length ? '<ul class="fr-tips">' + tips.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    '<button type="button" class="fr-go" data-act="fr-focus" data-key="' + esc(t.key) + '"><span>Briefing complet</span><span aria-hidden="true">→</span></button></div></section>';
 }
 // Confirmation volontaire, même après la fenêtre de 3 h du bandeau : seulement le trajet actif ou le dernier parti du jour.
 // Ne jamais confirmer un ancien aller à la place d'un retour, ni le trajet d'un autre conducteur.
@@ -133,7 +178,8 @@ function tripOdoHintHtml(h) {
     '<button type="button" class="btn sm" data-act="garage-quick" data-car="' + esc(h.car.id) + '" data-garage-target="odo">Relever le compteur</button></div>';
 }
 function tripDayHtml() {
-  const list = tripDayList(); if (list.length < 2) return '';
+  const list = tripDayList(), nowStr = liveNow(); if (list.length < 2) return tripDayEvening(list, nowStr) || !list.length ? tripTomorrowHtml(nowStr) : '';
+  const evening = tripDayEvening(list, nowStr) && !FR.day;
   const arrival = tripDayArrival(list);
   const odoHint = tripOdoHint(list);
   if (FR.open && !list.some(x => x.t.key === FR.open)) FR.open = null;
@@ -144,9 +190,9 @@ function tripDayHtml() {
   const stateTxt = x => x.t.src === 'loan' ? (x.state === 'live' ? 'EN COURS · ' + esc(x.t.driver.toUpperCase()) + (x.t.arr ? ' · ARRIVÉE ESTIMÉE ' + tripHm(x.t.arr) : '') + ' · SANS GPS'
       : x.state === 'done' ? '✓ RENTRÉ·E' + (x.at ? ' À ' + hmLocal(x.at) : '') : x.state === 'past' ? 'PARTI·E · ' + esc(x.t.driver.toUpperCase()) : 'PRÉVU · ' + esc(x.t.driver.toUpperCase()))
     : x.state === 'live' ? 'EN COURS'
-    : x.state === 'done' ? '✓ ARRIVÉE CONFIRMÉE' + (x.at ? ' À ' + hmLocal(x.at) : '')
+    : x.state === 'done' ? tripDoneLabel(x)
     : x.state === 'cancel' ? 'ANNULÉE'
-    : x.state === 'past' ? 'PARTIE · ARRIVÉE NON CONFIRMÉE'
+    : x.state === 'past' ? (tripPresumed(x, nowStr) ? 'ARRIVÉE PRÉSUMÉE VERS ' + tripHm(x.t.arr) + ' · NON CONFIRMÉE' : 'PARTIE · ARRIVÉE NON CONFIRMÉE')
     : x.state === 'next' ? 'PROCHAINE · ' + cdSpan(x.t.dep.slice(0, 16)) : 'PRÉVUE';
   const src = t => t.src === 'loan' ? t.driver + ' · ' + loanCarName(t.carId) : t.src === 'work' ? 'domicile-travail' : t.src === 'cal' ? 'agenda' : 'saisi';
   const rows = [];
@@ -159,7 +205,8 @@ function tripDayHtml() {
     const future = ['next', 'later'].includes(x.state);
     const confirm = arrival && arrival.t.key === t.key;
     const odo = odoHint && odoHint.t.key === t.key ? tripOdoHintHtml(odoHint) : '';
-    const action = confirm ? '<div class="fr-arrival"><button type="button" class="btn pri" data-act="fr-arrived" data-key="' + esc(t.key) + '">✓ Confirmer mon arrivée</button><small>L’heure de confirmation sera enregistrée.</small>' + tripReturnHtml(x, true) + '</div>' : tripReturnHtml(x, false);
+    const presumed = confirm && tripPresumed(x, nowStr);
+    const action = confirm ? tripArrivalActionHtml(x, presumed) : tripReturnHtml(x, false);
     const detail = open ? '<div class="fr-more"><span>' + esc(x.risk ? (x.risk.why || 'Aucune cause identifiée sur ce trajet') : 'Verdict indisponible : météo du parcours pas encore reçue.') + '</span>' +
       '<small>' + esc((t.arr ? 'arrivée prévue ' + tripHm(t.arr) : '') + (t.name ? (t.arr ? ' · ' : '') + t.name : '')) + '</small>' +
       (future ? '<button type="button" class="fr-go" data-act="fr-focus" data-key="' + esc(t.key) + '"><span>Voir dans le mur des stands</span><span aria-hidden="true">→</span></button>' : '') + '</div>' : '';
@@ -169,7 +216,15 @@ function tripDayHtml() {
       '<span class="fr-state">' + stateTxt(x) + '</span>' + action + odo + (typeof loanAdviceHtml === 'function' ? loanAdviceHtml(t) : '') + detail + '</div>');
   });
   const today = liveNow().slice(0, 10);
-  return '<section class="fr-sheet" aria-label="Feuille de route du jour"><div class="fr-plate"><div class="fr-band"><span>FEUILLE DE ROUTE</span><span>' + esc(fmtDay(today).toUpperCase()) + '</span></div>' +
+  if (evening) {
+    // Journée bouclée : une ligne, le trajet du lendemain en tête ; la feuille complète reste à un geste (« Voir la journée »).
+    const pend = arrival && tripPresumed(list.find(x => x.t.key === arrival.t.key), nowStr) ? arrival.t : null;
+    return tripTomorrowHtml(nowStr) + '<section class="fr-sheet fr-done" aria-label="Journée bouclée"><div class="fr-plate"><div class="fr-band"><span>JOURNÉE BOUCLÉE</span><span>' + esc(fmtDay(today).toUpperCase()) + '</span></div>' +
+      '<div class="fr-sum"><span>' + [list.length + ' spéciale' + (list.length > 1 ? 's' : ''), km > 0 ? (est ? '~' : '') + f0(km) + ' km' : '', min > 0 ? '~' + tripDur(min) + ' de route' : ''].filter(Boolean).join(' · ') + '</span>' +
+      (pend ? '<small>' + esc('Retour : arrivée présumée vers ' + tripHm(pend.arr) + ', non confirmée') + '</small>' + tripArrivalActionHtml(list.find(x => x.t.key === pend.key), true) : '') +
+      '</div></div>' + (odoHint ? tripOdoHintHtml(odoHint) : '') + '<div class="chips"><button type="button" class="btn sm" data-act="fr-day">Voir la journée</button></div></section>';
+  }
+  return (FR.day && tripDayEvening(list, nowStr) ? '<div class="chips"><button type="button" class="btn sm" data-act="fr-day">Replier la journée</button></div>' : '') + '<section class="fr-sheet" aria-label="Feuille de route du jour"><div class="fr-plate"><div class="fr-band"><span>FEUILLE DE ROUTE</span><span>' + esc(fmtDay(today).toUpperCase()) + '</span></div>' +
     '<div class="fr-sum"><b>' + list.length + ' SPÉCIALES' + (new Set(list.map(x => x.t.carId || '')).size > 1 && list.some(x => x.t.src === 'loan') ? ' · ' + new Set(list.map(x => x.t.carId)).size + ' VOITURES' : km > 0 ? ' · ' + (est ? '~' : '') + f0(km) + ' KM' : '') + '</b>' +
     '<span>' + [min > 0 ? '~' + tripDur(min) + ' de route' : '', ended ? ended + ' passée' + (ended > 1 ? 's' : '') : '', ahead.length ? ahead.length + ' à venir' : ''].filter(Boolean).join(' · ') + '</span>' +
     (worst && worst.risk.lv >= 1 ? '<span class="fr-worst" data-lv="' + worst.risk.lv + '">ÉTAPE LA PLUS DÉLICATE : ES ' + worst.n + ' · ' + TRIP_LV_NAMES[worst.risk.lv] + '</span>' : '') +

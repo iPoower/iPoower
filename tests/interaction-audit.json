@@ -323,6 +323,10 @@
     "suite": "e2e43-analyse.js",
     "result": "brouillon abandonné sans changement de pneus"
   },
+  "fr-day": {
+    "suite": "e2e163-trajet-soir.js",
+    "result": "Trajet : journée bouclée dépliée ou repliée, rien d’écrit"
+  },
   "mount-due": {
     "suite": "e2e161-trajet-pose-hiver.js",
     "result": "Trajet : confirmation du montage hiver ouverte dans Saison pneus, rien enregistré avant le clic final"
