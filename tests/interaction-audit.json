@@ -331,6 +331,10 @@
     "suite": "e2e161-trajet-pose-hiver.js",
     "result": "Trajet : Saison pneus ouverte pour corriger la date prévue, monte inchangée"
   },
+  "drive-late": {
+    "suite": "e2e162-sauvegarde-en-retard.js",
+    "result": "Pneus et Trajet : panneau Sauvegarde ouvert, ou reconnexion Google dans le geste quand elle est prête ; rien écrit"
+  },
   "weather-details": {
     "suite": "e2e43-analyse.js",
     "result": "détails météo ouverts depuis le résumé Pneus"

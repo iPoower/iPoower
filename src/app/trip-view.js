@@ -215,7 +215,7 @@ function renderTripView() {
   const intelligence = tyreIntelligenceHtml(S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar(), 'trajet', CX && wxTrips(CX.m).find(t => current && t.id === current.tripKey) || null);
   // Briefing copilote : avec la stratégie, sous le mur du MÊME trajet (audit PC du 20/11 : dans le formulaire, il semblait
   // décrire le nouveau trajet à démarrer).
-  const wall = mountDueHtml(S.cars, nowIn('Europe/Paris').slice(0, 10)) + tripWallHtml(radarTrip), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
+  const wall = driveLateHtml() + mountDueHtml(S.cars, nowIn('Europe/Paris').slice(0, 10)) + tripWallHtml(radarTrip), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
   const html = `<div class="mod-h"><h2>TRAJET · MUR DES STANDS</h2><span class="src obs">contexte partagé Race Control</span></div>
     <div class="ln-slot">${loanFormHtml()}</div>
     <div class="pw-grid"><div class="pw-c">${wall}</div><div class="pw-s">${strat}</div><div class="pw-l"><div class="trip-form"><h3 class="pw-h">PARAMÈTRES DE COURSE</h3>
