@@ -36,8 +36,14 @@ function seal(data) {
       assert.deepEqual(await leaks(), [], 'session déverrouillée : rien en clair au repos');
       await check(dev + ' · « Verrouiller cet appareil » : rechargé verrouillé, plus aucune donnée personnelle en clair', async () => {
         await p.evaluate(() => { const d = document.getElementById('settings'); d.open = true; renderSettings(true); });
+        const meteoCalls = []; const onReq = r => { if (/open-meteo\.com/.test(r.url())) meteoCalls.push(r.url()); }; p.on('request', onReq);
         await Promise.all([p.waitForNavigation({ timeout: 60000 }), p.locator('[data-act=lock]').click()]); await s.settle(8);
         assert.equal(await p.evaluate(() => LOCKED()), true); assert.equal(await p.locator('#unlockPw').count(), 1);
+        // 02/12/2026 : verrouillé, aucune météo n'est demandée ; le message ne doit plus accuser Open-Meteo.
+        const notice = await p.evaluate(() => (document.querySelector('#notice') || document.body).innerText);
+        p.off('request', onReq);
+        assert(/Météo après le déverrouillage/i.test(notice) && /aucune météo n’est demandée/.test(notice) && !/Open-Meteo n’a pas répondu/.test(notice), 'message météo verrouillé : ' + notice.slice(0, 500));
+        assert.deepEqual(meteoCalls, [], 'aucune requête Open-Meteo tant que l’app est verrouillée');
         assert.deepEqual(await leaks(), []); assert.equal(await p.evaluate(() => localStorage.getItem('twrc.key')), null);
         assert(await p.evaluate(() => !!window.TWRC_RAW_STORAGE.getItem('twrc.vault.v2')), 'copie chiffrée présente');
         assert.equal(await p.evaluate(() => sessionStorage.getItem('twrc.session.v2')), null, 'clé de session effacée');
