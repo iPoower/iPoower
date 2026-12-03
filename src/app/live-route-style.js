@@ -39,6 +39,20 @@ const LIVE_ROUTE_STYLE = `<style>
 #garageLiveRoute .leaflet-control-attribution{font:11px/1.4 var(--f-mono);max-width:100%;white-space:normal;background:var(--panel);color:var(--fg2)}
 #garageLiveRoute .leaflet-control-attribution a{color:var(--accent)}
 #garageLiveRoute .leaflet-tooltip{background:var(--panel);color:var(--fg);border-color:var(--line2);white-space:normal;max-width:210px;font:11px/1.5 var(--f-mono)}
+#garageLiveRoute .lr-f1{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;min-width:0;padding:9px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:4px;background:var(--panel2)}
+#garageLiveRoute[data-mode=gps] .lr-f1{display:none}
+#garageLiveRoute .lr-lights{display:flex;gap:5px;padding:7px 8px;border-radius:4px;background:#07090c;box-shadow:inset 0 0 0 1px #000}
+#garageLiveRoute .lr-lights i{width:14px;height:14px;border-radius:50%;background:#262b31;box-shadow:inset 0 0 0 1px #000}
+#garageLiveRoute .lr-lights i[data-on=true]{background:#ff2a1f;box-shadow:0 0 9px #ff2a1f,inset 0 0 0 1px #7a0d08}
+#garageLiveRoute .lr-f1-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0}
+#garageLiveRoute .lr-f1-grid>div{display:grid;gap:2px;min-width:0;align-content:start}
+#garageLiveRoute .lr-f1 small{color:var(--fg2);font:11px/1.35 var(--f-mono);letter-spacing:.04em;overflow-wrap:anywhere}
+#garageLiveRoute .lr-f1 b{font:600 clamp(19px,4.8vw,27px) var(--f-disp);font-variant-numeric:tabular-nums;color:var(--fg);overflow-wrap:anywhere}
+#garageLiveRoute .lr-sectors i{display:block;margin-top:3px;font-style:normal;color:var(--fg2)}
+#garageLiveRoute[data-signal=estimate] .lr-signal{border-left-color:var(--cau-t);color:var(--fg)}
+#garageLiveRoute[data-signal=estimate] .lr-mode{border-color:var(--cau-t);color:var(--cau-t)}
+#garageLiveRoute[data-mode=estimate] .lr-vehicle-icon{transition:transform .9s linear}
+@media(max-width:430px){#garageLiveRoute .lr-f1{grid-template-columns:minmax(0,1fr)}#garageLiveRoute .lr-lights{justify-self:start}}
 @media(max-width:374px){#garageLiveRoute{padding:9px}#garageLiveRoute .lr-map{height:260px}#garageLiveRoute .lr-hud>div{padding:6px}#garageLiveRoute .lr-actions{justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){#garageLiveRoute *{animation:none!important;transition:none!important}}
 </style>`;

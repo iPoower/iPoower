@@ -5,32 +5,41 @@
 const GARAGE_LIVE = { root: null, trip: null, car: null, context: null, route: null, fallback: null, requested: false,
   map: null, marker: null, progress: null, weatherLayer: null, roadLayer: null, signature: null, carId: null,
   observer: null, visible: false, generation: 0, timer: null, raf: null, playing: false, frame: null,
-  fraction: 0, mode: 'simulation', compact: false, lastGood: null, gps: null, resumeAfter: 0, suspended: false, media: null };
+  fraction: 0, time: 0, mode: 'estimate', compact: false, lastGood: null, gps: null, resumeAfter: 0, suspended: false, media: null };
 function garageLiveHtml() {
-  return '<section id="garageLiveRoute" aria-label="TRAJET EN DIRECT · cockpit du trajet" data-mode="simulation" data-live="false" data-compact="false">' +
-    '<div class="lr-top"><b class="lr-title">TRAJET EN DIRECT</b><span class="lr-mode" role="status">SIMULATION · PRÉPARATION</span></div>' +
-    '<p class="lr-signal" data-lr-value="signal" role="status">SIMULATION · aucune position réelle suivie.</p>' +
+  return '<section id="garageLiveRoute" aria-label="TRAJET EN DIRECT · cockpit du trajet" data-mode="estimate" data-live="false" data-compact="false">' +
+    '<div class="lr-top"><b class="lr-title">TRAJET EN DIRECT</b><span class="lr-mode" role="status">ESTIMÉE · PRÉPARATION</span></div>' +
+    '<p class="lr-signal" data-lr-value="signal" role="status">POSITION ESTIMÉE · aucune position réelle suivie.</p>' +
     '<div class="lr-hud"><div><small>DISTANCE RESTANTE</small><b data-lr-value="distance">—</b><small>km · estimation du tracé</small></div>' +
     '<div><small data-lr-value="eta-label">ARRIVÉE PRÉVUE</small><b data-lr-value="eta">—</b><small>trafic non inclus</small></div>' +
     '<div><small data-lr-value="progress-label">PARCOURS SIMULÉ</small><b data-lr-value="percent">—</b><small data-lr-value="sector">secteurs de distance</small></div></div>' +
+    '<div class="lr-f1" aria-label="Départ et télémétrie prévus, jamais mesurés">' +
+    '<div class="lr-lights" data-on="0" role="img" aria-label="Feux de départ : 0 allumé sur 5"><i></i><i></i><i></i><i></i><i></i></div>' +
+    '<div class="lr-f1-grid"><div><small data-lr-value="start-label">DÉPART PRÉVU</small><b data-lr-value="start">—</b></div>' +
+    '<div><small>VITESSE PRÉVUE</small><b data-lr-value="speed">—</b><small>km/h · moyenne du tronçon</small></div>' +
+    '<div><small>PK</small><b data-lr-value="pk">—</b><small>km depuis le départ</small></div></div></div>' +
     '<div class="lr-map-shell"><div class="lr-map" role="region" aria-label="Carte routière interactive du trajet"></div>' +
     '<p class="lr-map-note" role="status">Carte chargée à l’approche de ce panneau.</p></div>' +
-    '<div class="lr-sectors" aria-label="Trois secteurs de distance égale"><span>S1 · DÉPART</span><span>S2 · PARCOURS</span><span>S3 · ARRIVÉE</span></div>' +
-    '<div class="lr-actions"><button type="button" class="btn sm" data-lr="simulation" aria-pressed="true">Simulation</button>' +
+    '<div class="lr-sectors" aria-label="Trois secteurs de distance égale"><span>S1 · DÉPART<i data-lr-value="s1">—</i></span><span>S2 · PARCOURS<i data-lr-value="s2">—</i></span><span>S3 · ARRIVÉE<i data-lr-value="s3">—</i></span></div>' +
+    '<div class="lr-actions"><button type="button" class="btn sm" data-lr="estimate" aria-pressed="true">Position estimée</button>' +
+    '<button type="button" class="btn sm" data-lr="simulation" aria-pressed="false">Simulation</button>' +
     '<button type="button" class="btn sm" data-lr="gps" aria-pressed="false">GPS LIVE</button>' +
     '<button type="button" class="btn sm" data-lr="play" disabled>Lire ▶</button>' +
     '<button type="button" class="btn sm" data-lr="fit">Recentrer</button>' +
     '<button type="button" class="btn sm" data-lr="compact" aria-pressed="false">Vue compacte</button></div>' +
-    '<label class="lr-scrub" for="garageRouteTime">Chronologie simulée · allure uniforme<input id="garageRouteTime" type="range" min="0" max="1000" step="1" value="0" disabled></label>' +
+    '<label class="lr-scrub" for="garageRouteTime">Chronologie simulée · <span data-lr-value="pace">allure moyenne</span><input id="garageRouteTime" type="range" min="0" max="1000" step="1" value="0" disabled></label>' +
     '<p class="lr-clock" data-lr-value="clock">Durée et passage à confirmer.</p>' +
     '<div class="lr-weather"><b data-lr-value="weather">PRÉVISIONS PONCTUELLES</b><span data-lr-value="weather-detail">Les points météo disponibles apparaîtront sur le parcours.</span></div>' +
-    '<p class="lr-trust" data-lr-value="gps-trust">Simulation indépendante de la position réelle.</p>' +
+    '<p class="lr-trust" data-lr-value="gps-trust">Estimation indépendante de la position réelle.</p>' +
     '<p class="lr-trust" data-lr-value="road">Circulation : couverture partielle, selon les sources disponibles.</p>' +
-    '<p class="lr-trust">Carte OSRM · secteurs de distance, pas des temps de passage mesurés. Le suivi nécessite l’app ouverte. Manipulations à l’arrêt ou par un passager.</p></section>';
+    '<p class="lr-trust">Carte OSRM · trois secteurs de distance égale, temps de secteur prévus et jamais mesurés. Position estimée = départ prévu + vitesse prévue par tronçon, sans GPS. Le suivi nécessite l’app ouverte. Manipulations à l’arrêt ou par un passager.</p></section>';
 }
 // Signal d'état indépendant des calculs GPS : aucune donnée de mouvement inventée.
-function garageLiveSignal(simulated, gps, lastGood) {
+function garageLiveSignal(simulated, gps, lastGood, est) {
   if (simulated) return { kind: 'simulation', text: 'SIMULATION · lecture fictive du parcours, sans position GPS réelle.' };
+  if (est) return est.valid ? { kind: 'estimate', text: 'POSITION ESTIMÉE · d’après le départ prévu et ' +
+    (est.source === 'osrm' ? 'la vitesse prévue par tronçon (OSRM)' : 'une allure moyenne (profil OSRM absent)') + ' · aucune position GPS réelle.' } :
+    { kind: 'unavailable', text: 'ESTIMATION INDISPONIBLE · ' + est.reason + ' · aucun véhicule placé.' };
   if (gps && gps.valid) return { kind: 'active', text: 'GPS ACTIF · position validée sur le tracé, actualisation tant que la page reste ouverte.' };
   const reason = gps && gps.reason || 'Position indisponible';
   if (reason === 'Position non actualisée' || reason === 'Déplacement GPS à confirmer')
@@ -70,7 +79,7 @@ function garageLiveDetach() {
   s.observer = null; s.visible = false; s.generation++;
   garageLiveRemoveMap();
   s.root = s.trip = s.car = s.route = s.fallback = s.context = s.lastGood = s.gps = null;
-  s.requested = false; s.fraction = 0; s.mode = 'simulation'; s.resumeAfter = 0;
+  s.requested = false; s.fraction = 0; s.time = 0; s.mode = 'estimate'; s.resumeAfter = 0;
 }
 function garageLiveAllowed() {
   return !!(GARAGE_LIVE.root && GARAGE_LIVE.root.isConnected && GARAGE_LIVE.visible &&
@@ -96,38 +105,63 @@ function garageLivePose() {
     floor: Math.max(appGpsFloor(), s.resumeAfter), enabled: !!S.gpsAuto, active, held: PLACE_HOLD || !!PLACE_PENDING,
     hidden: document.hidden || s.suspended, locked: LOCKED(), demo: DEMO.on });
   if (s.gps.valid) s.lastGood = s.gps;
-  const simulated = s.mode === 'simulation', fraction = simulated ? s.fraction : s.gps.valid ? s.gps.fraction : null;
-  return { active, simulated, fraction, pose: simulated ? LiveRoute.at(s.route, fraction) : s.gps.valid ? s.gps : s.lastGood };
+  const simulated = s.mode === 'simulation', estimated = s.mode === 'estimate';
+  const est = estimated ? LiveRoute.estimate(s.route, garageLiveClock(s.trip, s.route)) : null;
+  const fraction = simulated ? s.fraction : estimated ? est.fraction : s.gps.valid ? s.gps.fraction : null;
+  return { active, simulated, estimated, est, fraction, time: simulated ? s.time : est && est.valid ? est.time : null,
+    pose: simulated ? LiveRoute.at(s.route, fraction) : estimated ? est.valid ? est : null : s.gps.valid ? s.gps : s.lastGood };
+}
+// Heures de trajet = heure murale de Paris (convention de l'app) : départ et instant courant dans le même repère, à la seconde.
+function garageLiveClock(t, r) {
+  const now = Date.now(), dep = t && typeof t.dep === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t.dep) ? tsToDate(t.dep.slice(0, 16)).getTime() : NaN;
+  return { dep, now: tsToDate(localTs(now)).getTime() + now % 60000, minutes: r && r.min };
+}
+function garageLiveDuration(min) {
+  const sec = Math.max(0, Math.round(min * 60)), h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+  return h ? h + ' h ' + String(m).padStart(2, '0') + ' min' : m + ' min ' + String(sec % 60).padStart(2, '0') + ' s';
+}
+function garageLiveChrono(sec) {
+  const x = Math.max(0, Math.round(sec)), h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60);
+  return h ? h + ' h ' + String(m).padStart(2, '0') : String(m).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
 }
 function garageLiveRefresh() {
   const s = GARAGE_LIVE;
   if (!s.root || !s.trip) return;
-  const state = garageLivePose(), t = s.trip, r = s.route, simulated = state.simulated;
+  const state = garageLivePose(), t = s.trip, r = s.route, simulated = state.simulated, estimated = state.estimated, est = state.est;
   const startedAt = TRIPSTART && TRIPSTART.key === t.key ? TRIPSTART.at : LIVE.key === t.key && LIVE.manual || null;
-  const m = LiveRoute.metrics(r, state.fraction, { simulated, now: Date.now(), startedAt });
+  const m = LiveRoute.metrics(r, state.fraction, { simulated, now: Date.now(), startedAt, time: state.time });
   const value = (k, v) => garageLiveText('[data-lr-value="' + k + '"]', v);
-  garageLiveData('mode', s.mode); garageLiveData('live', !simulated && s.gps.valid); garageLiveData('compact', s.compact);
-  const signal = garageLiveSignal(simulated, s.gps, s.lastGood);
+  garageLiveData('mode', s.mode); garageLiveData('live', !simulated && !estimated && s.gps.valid); garageLiveData('compact', s.compact);
+  const signal = garageLiveSignal(simulated, s.gps, s.lastGood, est);
   garageLiveData('signal', signal.kind);
   garageLiveText('[data-lr-value="signal"]', signal.text);
   const compact = s.root.querySelector('[data-lr=compact]');
   if (compact.getAttribute('aria-pressed') !== String(s.compact)) compact.setAttribute('aria-pressed', String(s.compact));
-  garageLiveText('.lr-mode', simulated ? (DEMO.on ? 'DÉMO · ' : '') + 'SIMULATION · ' + (s.playing ? 'LECTURE ACCÉLÉRÉE' : 'PRÉPARATION') : s.gps.reason);
+  garageLiveText('.lr-mode', simulated ? (DEMO.on ? 'DÉMO · ' : '') + 'SIMULATION · ' + (s.playing ? 'LECTURE ACCÉLÉRÉE' : 'PRÉPARATION') :
+    estimated ? (DEMO.on ? 'DÉMO · ' : '') + 'ESTIMÉE · ' + (!est.valid ? 'INDISPONIBLE' : est.phase === 'pre' ? 'AVANT LE DÉPART' : est.phase === 'run' ? 'EN ROUTE' : 'ARRIVÉE') : s.gps.reason);
   value('distance', m.remaining == null ? '—' : f1(m.remaining));
   value('percent', m.percent == null ? '—' : m.percent + '%');
-  value('progress-label', simulated ? 'PARCOURS SIMULÉ' : r && r.remainingRoute ? 'TRACÉ RESTANT' : 'PARCOURS GPS');
-  value('eta-label', simulated ? 'ARRIVÉE PRÉVUE' : 'ETA ESTIMÉE');
-  const eta = simulated ? t.arr && t.arr.slice(11, 16) : m.remainingMin == null ? null : addMin(localTs(Date.now()), Math.ceil(m.remainingMin)).slice(11, 16);
+  value('progress-label', simulated ? 'PARCOURS SIMULÉ' : estimated ? 'PARCOURS ESTIMÉ' : r && r.remainingRoute ? 'TRACÉ RESTANT' : 'PARCOURS GPS');
+  value('eta-label', simulated ? 'ARRIVÉE PRÉVUE' : estimated ? 'ARRIVÉE ESTIMÉE' : 'ETA ESTIMÉE');
+  const planned = f => t.dep && r && r.min != null ? addMin(t.dep.slice(0, 16), Math.round(f * r.min)).slice(11, 16) : null;
+  const eta = simulated ? t.arr && t.arr.slice(11, 16) : estimated ? est.valid && planned(1) :
+    m.remainingMin == null ? null : addMin(localTs(Date.now()), Math.ceil(m.remainingMin)).slice(11, 16);
   value('eta', eta || '—');
-  value('sector', m.sector == null ? 'position non actualisée' : 'secteur ' + m.sector + ' / 3');
+  value('sector', m.sector == null ? estimated ? 'estimation indisponible' : 'position non actualisée' : 'secteur ' + m.sector + ' / 3');
   const elapsed = m.elapsed == null ? 'durée indisponible' : Math.floor(m.elapsed) + ' min ' + String(Math.floor(m.elapsed * 60) % 60).padStart(2, '0') + ' s';
-  const passage = simulated && r && r.min != null && t.dep ? ' · passage simulé ' + addMin(t.dep, Math.round(s.fraction * r.min)).slice(11, 16) : '';
-  value('clock', (simulated ? 'Durée simulée · ' : 'Écoulé depuis le départ · ') + elapsed + passage);
-  value('gps-trust', simulated ? 'Lecture accélérée à allure uniforme · aucune position réelle simulée en mode GPS.' : s.gps.valid ?
+  const passage = simulated && planned(s.time) ? ' · passage simulé ' + planned(s.time) : '';
+  value('clock', estimated ? !est.valid ? est.reason + ' · position estimée indisponible.' :
+    est.phase === 'pre' ? 'Départ prévu ' + t.dep.slice(11, 16) + ' · dans ' + garageLiveDuration(est.countdown / 60) :
+      est.phase === 'run' ? 'Écoulé depuis le départ prévu · ' + elapsed + ' · estimation' : 'Arrivée estimée ' + (eta || '—') + ' · trajet prévu terminé' :
+    (simulated ? 'Durée simulée · ' : 'Écoulé depuis le départ · ') + elapsed + passage);
+  value('pace', r && r.profile ? 'vitesse prévue par tronçon (OSRM)' : 'allure moyenne');
+  value('gps-trust', simulated ? 'Lecture accélérée ' + (r && r.profile ? 'selon la vitesse prévue par tronçon (OSRM)' : 'à allure moyenne') + ' · aucune position réelle simulée en mode GPS.' :
+    estimated ? 'Estimation horaire, pas une position : un départ décalé, un arrêt ou un bouchon ne sont pas vus. Position réelle : GPS LIVE pendant le trajet.' : s.gps.valid ?
     'Relevé GPS · ±' + Math.round(s.gps.acc) + ' m · reçu il y a ' + Math.max(0, Math.floor((Date.now() - s.gps.ts) / 1000)) + ' s · position projetée sur le tracé.' :
     s.gps.reason + (s.lastGood ? ' · véhicule figé à la dernière position reçue.' : ' · aucune position affichée.'));
   s.root.querySelector('[data-lr=simulation]').disabled = state.active;
-  for (const mode of ['gps', 'simulation']) {
+  s.root.querySelector('[data-lr=estimate]').disabled = state.active;
+  for (const mode of ['gps', 'simulation', 'estimate']) {
     const node = s.root.querySelector('[data-lr=' + mode + ']'), pressed = String(s.mode === mode);
     if (node.getAttribute('aria-pressed') !== pressed) node.setAttribute('aria-pressed', pressed);
   }
@@ -139,11 +173,14 @@ function garageLiveRefresh() {
   const why = !r ? 'Aucun trajet tracé : disponible dès qu’un prochain trajet est connu' : !simulated ? 'Disponible en mode Simulation' : '';
   play.title = play.disabled ? why || 'Animation désactivée : réglage « Réduire les animations » de l’appareil' : '';
   slider.title = slider.disabled ? why : '';
-  if (document.activeElement !== slider) slider.value = String(Math.round(s.fraction * 1000));
+  if (document.activeElement !== slider) slider.value = String(Math.round(s.time * 1000));
+  const sectors = LiveRoute.sectors(r, r && r.min);
   s.root.querySelectorAll('.lr-sectors span').forEach((node, i) => {
     for (const [key, b] of Object.entries({ passed: m.sector != null && i + 1 < m.sector, current: i + 1 === m.sector }))
       if (node.dataset[key] !== String(b)) node.dataset[key] = String(b);
+    value('s' + (i + 1), sectors ? '≈ ' + garageLiveDuration(sectors[i]) : '—');
   });
+  garageLiveF1(state, planned);
   const radar = garageLiveRadar(), forecast = { ...radar, points: LiveRoute.forecasts(r, radar.points) }, next = LiveRoute.weather(forecast.points, state.fraction);
   value('weather', next ? (next.snow ? '🌨️ Neige prévue' : next.visibility != null && next.visibility < 1000 ? '🌫️ Visibilité réduite prévue' : next.rain > 0 ? '🌧️ Pluie prévue' : next.gust >= 40 ? '💨 Rafales prévues' : '⚠️ Vigilance prévue') : 'PRÉVISIONS PONCTUELLES');
   value('weather-detail', next ? 'Point de prévision proche du tracé · ' + (r ? 'dans ≈ ' + f1(Math.max(0, next.fraction - state.fraction) * r.km) + ' km · ' : '') +
@@ -165,7 +202,24 @@ function garageLiveRefresh() {
     }
   }
   garageLiveDrawWeather(forecast);
-  garageLiveRoad(!simulated && s.gps.valid);
+  garageLiveRoad(!simulated && !estimated && s.gps.valid);
+}
+// Bandeau façon F1 (simulation et estimation seulement) : feux, départ, vitesse prévue du tronçon et PK. Rien n'est mesuré.
+function garageLiveF1(state, planned) {
+  const s = GARAGE_LIVE, r = s.route, est = state.est, value = (k, v) => garageLiveText('[data-lr-value="' + k + '"]', v);
+  const lights = state.estimated ? est.valid ? est.lights : 0 : state.simulated && r && s.time === 0 && !s.playing ? 5 : 0;
+  const lamp = s.root.querySelector('.lr-lights');
+  if (lamp.dataset.on !== String(lights)) {
+    lamp.dataset.on = String(lights); lamp.setAttribute('aria-label', 'Feux de départ : ' + lights + ' allumé' + (lights > 1 ? 's' : '') + ' sur 5');
+    lamp.querySelectorAll('i').forEach((x, i) => { x.dataset.on = String(i < lights); });
+  }
+  const [label, start] = state.simulated ? ['PASSAGE SIMULÉ', planned(s.time)] : !state.estimated ? ['DÉPART PRÉVU', s.trip.dep && s.trip.dep.slice(11, 16)] :
+    !est.valid ? ['ESTIMATION', null] : est.phase === 'pre' ? ['DÉPART DANS', garageLiveChrono(est.countdown)] :
+      est.phase === 'run' ? ['EN ROUTE DEPUIS', garageLiveChrono(est.elapsed * 60)] : ['ARRIVÉE ESTIMÉE', planned(1)];
+  value('start-label', label); value('start', start || '—');
+  const speed = state.simulated ? LiveRoute.speedAt(r, s.time, r && r.min) : state.estimated && est.valid ? est.speed : null;
+  value('speed', speed == null ? '—' : String(Math.round(speed)));
+  value('pk', (state.simulated || state.estimated) && r && state.fraction != null ? f1(r.km * state.fraction) : '—');
 }
 function garageLiveDrawWeather(radar) {
   const s = GARAGE_LIVE;
@@ -227,7 +281,7 @@ async function garageLiveEnsure() {
     }
     const signature = route.signature + '|' + isLight();
     if (s.signature !== signature) {
-      garageLivePause(); garageLiveRemoveMap(); s.lastGood = null; s.fraction = 0; s.route = route;
+      garageLivePause(); garageLiveRemoveMap(); s.lastGood = null; s.fraction = 0; s.time = 0; s.route = route;
       await loadLeaflet(); if (!current()) return;
       const node = root.querySelector('.lr-map');
       const map = L.map(node, { zoomControl: false, scrollWheelZoom: false, keyboard: true, dragging: true, touchZoom: true, attributionControl: true, zoomAnimation: false });
@@ -281,9 +335,9 @@ function garageLiveFrame(ts) {
   const s = GARAGE_LIVE; s.raf = null;
   if (!s.playing || !garageLiveAllowed() || s.mode !== 'simulation' || s.media.matches) { garageLivePause(); return; }
   const delta = s.frame == null ? 0 : Math.min(80, Math.max(0, ts - s.frame)); s.frame = ts;
-  s.fraction = Math.min(1, s.fraction + delta / 40000);
+  s.time = Math.min(1, s.time + delta / 40000); s.fraction = LiveRoute.distanceAt(s.route, s.time) ?? s.time;
   garageLiveRefresh();
-  if (s.fraction >= 1) garageLivePause();
+  if (s.time >= 1) garageLivePause();
   else s.raf = requestAnimationFrame(garageLiveFrame);
 }
 function garageLiveAttach(trip, car) {
@@ -298,10 +352,10 @@ function garageLiveAttach(trip, car) {
     root.onclick = event => {
       const button = event.target.closest('[data-lr]'); if (!button || !garageLiveAllowed()) return;
       event.preventDefault(); const a = button.dataset.lr;
-      if (a === 'simulation' || a === 'gps') { garageLivePause(); s.mode = a; }
+      if (a === 'simulation' || a === 'gps' || a === 'estimate') { garageLivePause(); s.mode = a; }
       else if (a === 'play' && !button.disabled) {
         if (s.playing) garageLivePause();
-        else { if (s.fraction >= 1) s.fraction = 0; s.playing = true; s.frame = null; s.raf = requestAnimationFrame(garageLiveFrame); }
+        else { if (s.time >= 1) s.time = s.fraction = 0; s.playing = true; s.frame = null; s.raf = requestAnimationFrame(garageLiveFrame); }
       } else if (a === 'compact') {
         s.compact = !s.compact; button.setAttribute('aria-pressed', String(s.compact));
         garageLiveData('compact', s.compact); if (s.map) s.map.invalidateSize({ pan: false });
@@ -313,7 +367,7 @@ function garageLiveAttach(trip, car) {
     };
     root.oninput = event => {
       if (event.target.id !== 'garageRouteTime' || event.target.disabled || !garageLiveAllowed()) return;
-      garageLivePause(); s.fraction = Math.max(0,Math.min(1,Number(event.target.value)/1000)); garageLiveRefresh();
+      garageLivePause(); s.time = Math.max(0,Math.min(1,Number(event.target.value)/1000)); s.fraction = LiveRoute.distanceAt(s.route, s.time) ?? s.time; garageLiveRefresh();
     };
     s.observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
       for (const e of entries) if (e.target === root) {

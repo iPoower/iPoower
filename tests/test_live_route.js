@@ -64,6 +64,47 @@ test('points météo réels reprojetés sur le tracé affiché, sans réutiliser
   assert.equal(projected[0].routePoint[0],48.02);assert.equal(projected[0].routePoint[1],2.02);
   assert.equal(L.weather(projected,.2).rain,2);assert.equal(JSON.stringify(points),before);
 });
+// Profil fictif : 8 km en 30 min, lent au départ et à l'arrivée (points OSRM : f = fraction de TEMPS, km cumulés).
+const osrmLeg = { ...trip.l, byTime: true, pts: [{ f: .25, km: 1 }, { f: .5, km: 4 }, { f: .75, km: 7 }] };
+const shaped = L.route({ ...trip, l: osrmLeg }), close = (a, b, e = 1e-9) => assert(Math.abs(a - b) < e, a + ' ≠ ' + b);
+test('profil OSRM : vitesse prévue par tronçon, secteurs et réciprocité temps ↔ distance', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(shaped.profile)), [[0, 0], [.25, .125], [.5, .5], [.75, .875], [1, 1]]);
+  close(L.distanceAt(shaped, .25), .125); close(L.distanceAt(shaped, .375), .3125); close(L.distanceAt(shaped, 2), 1);
+  for (const t of [0, .1, .3, .5, .62, .9, 1]) close(L.timeAt(shaped, L.distanceAt(shaped, t)), t);
+  close(L.speedAt(shaped, .1, 30), 8); close(L.speedAt(shaped, .3, 30), 24); close(L.speedAt(shaped, .25, 30), 24); close(L.speedAt(shaped, 1, 30), 8);
+  const sec = L.sectors(shaped, 30); close(sec.reduce((a, b) => a + b), 30); assert(sec[1] < sec[0] && sec[1] < sec[2]);
+  assert.equal(L.speedAt(shaped, .5, null), null); assert.equal(L.sectors(shaped, 0), null); assert.equal(L.distanceAt(shaped, NaN), null);
+});
+test('sans profil exploitable : allure moyenne annoncée, jamais une vitesse inventée', () => {
+  assert.equal(route.profile, null); close(L.distanceAt(route, .4), .4); close(L.speedAt(route, .4, 30), 16);
+  for (const pts of [[], [{ f: NaN, km: 2 }], [{ f: .5, km: 9 }], [{ f: 1, km: 4 }], [{ f: 0, km: 0 }]])
+    assert.equal(L.route({ ...trip, l: { ...osrmLeg, pts } }).profile, null, JSON.stringify(pts));
+  assert.equal(L.route({ ...trip, l: { ...osrmLeg, byTime: false } }).profile, null);
+  // Point en recul (distance décroissante) écarté : le profil reste monotone.
+  const back = L.route({ ...trip, l: { ...osrmLeg, pts: [{ f: .3, km: 4 }, { f: .6, km: 3 }, { f: .8, km: 7 }] } }).profile;
+  assert.deepEqual(JSON.parse(JSON.stringify(back)), [[0, 0], [.3, .5], [.8, .875], [1, 1]]);
+});
+test('position estimée : compte à rebours, cinq feux, en route puis arrivée, heure toujours fournie', () => {
+  const dep = Date.parse('2026-10-20T08:00:00Z'), at = s => L.estimate(shaped, { dep, minutes: 30, now: dep + s * 1000 });
+  assert.deepEqual([-301, -300, -241, -240, -181, -180, -121, -120, -61, -60, -1].map(s => at(s).lights), [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+  const pre = at(-150); assert.equal(pre.phase, 'pre'); assert.equal(pre.countdown, 150); assert.equal(pre.fraction, 0); assert.equal(pre.speed, 0);
+  assert.equal(pre.point[0], 48); assert.equal(pre.source, 'osrm'); assert.equal(pre.reason, 'POSITION ESTIMÉE');
+  const run = at(450); assert.equal(run.phase, 'run'); assert.equal(run.lights, 0); close(run.fraction, .125); close(run.pk, 1); close(run.speed, 24); close(run.elapsed, 7.5);
+  const mid = at(900); close(mid.pk, 4); assert.equal(mid.index, 2); assert.equal(mid.bearing, L.at(shaped, .5).bearing);
+  const done = at(1800); assert.equal(done.phase, 'done'); assert.equal(done.fraction, 1); assert.equal(done.speed, 0); close(done.elapsed, 30);
+  assert.deepEqual(JSON.parse(JSON.stringify(at(450))), JSON.parse(JSON.stringify(at(450))));
+  assert.equal(L.estimate(route, { dep, minutes: 30, now: dep + 450000 }).source, 'uniform');
+  for (const [r, o] of [[null, { dep, minutes: 30, now: dep }], [shaped, { dep, minutes: 30 }], [shaped, { dep: NaN, minutes: 30, now: dep }],
+    [shaped, { dep, minutes: 0, now: dep }], [shaped, {}]]) { const e = L.estimate(r, o); assert.equal(e.valid, false); assert.equal(e.point, null); }
+});
+test('le mode GPS reste une projection de fix : le profil ne le fait jamais avancer avec l’horloge', () => {
+  const b = { ...base, route: shaped }, p = L.gps(b); assert(p.valid);
+  assert.equal(L.gps({ ...b, now: now + 14000 }).fraction, p.fraction);
+  const m = L.metrics(shaped, .5, { simulated: true }); assert.equal(m.elapsed, 15); assert.equal(m.remainingMin, 15);
+  const timed = L.metrics(shaped, L.distanceAt(shaped, .25), { simulated: true, time: .25 }); close(timed.elapsed, 7.5); close(timed.remainingMin, 22.5); close(timed.remaining, 7);
+  const t = { ...trip, l: osrmLeg }, before = JSON.stringify(t);
+  L.estimate(L.route(t), { dep: 0, minutes: 30, now: 60000 }); L.sectors(L.route(t), 30); assert.equal(JSON.stringify(t), before);
+});
 test('la projection est une fonction pure sans accès navigateur, horloge active ou stockage', () => {
   const code=fs.readFileSync(path.join(__dirname,'../src/app/live-route-core.js'),'utf8');
   assert.doesNotMatch(code,/\b(?:fetch|localStorage|sessionStorage|indexedDB|navigator|setInterval|setTimeout|requestAnimationFrame)\b/);

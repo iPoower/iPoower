@@ -19,7 +19,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      M.liveRouteFixture={hs,mode:'live',days:[]};RAW.liveRouteFixture={t:Date.now()};
      const dep='2026-10-20T08:00';
      window.__lrTrip={key:'live-route-fixture',src:'local',from:'Lieu A',to:'Lieu B',dep,arr:addMin(dep,30),running:false,
-      l:{routed:true,km:8,min:30,from:{lat:48,lon:2},to:{lat:48.02,lon:2.06},g:[[48,2],[48.02,2],[48.02,2.06]]},
+      l:{routed:true,byTime:true,km:8,min:30,from:{lat:48,lon:2},to:{lat:48.02,lon:2.06},g:[[48,2],[48.02,2],[48.02,2.06]],pts:[{f:.25,km:1},{f:.5,km:4},{f:.75,km:7}]},
       seq:[{hs,i:0,f:0,lat:48,lon:2,t:dep},{hs,i:1,f:.65,lat:48.02,lon:2.02,t:addMin(dep,20)},{hs,i:0,f:1,lat:48.02,lon:2.06,t:addMin(dep,30)}]};
      window.__lrRender=()=>{APP_CONTEXT.snapshot=Object.freeze({...APP_CONTEXT.snapshot,nextTrip:__lrTrip,activeTrip:__lrTrip&&__lrTrip.running?__lrTrip:null});renderGarage();};
      __lrRender();
@@ -32,6 +32,14 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.equal(await p.locator('#garageLiveRoute .leaflet-container').count(),1);
      assert.equal(await p.locator('#garageLiveRoute .lr-vehicle-icon .twin-car-svg').count(),1);
      assert.equal(await p.locator('#garageLiveRoute .lr-sectors span').count(),3);
+     // Mode par défaut : position estimée (départ prévu 08:00 = maintenant), jamais une position GPS.
+     assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-mode'),'estimate');
+     assert.equal(await p.locator('[data-lr=estimate]').getAttribute('aria-pressed'),'true');
+     assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-signal'),'estimate');
+     assert.match(await p.locator('.lr-mode').innerText(),/ESTIMÉE · EN ROUTE/);
+     assert.match(await p.locator('.lr-signal').innerText(),/POSITION ESTIMÉE.*aucune position GPS réelle/);
+     assert(await p.locator('#garageRouteTime').isDisabled());
+     await p.locator('[data-lr=simulation]').click();
      assert.match(await p.locator('#garageLiveRoute').innerText(),/SIMULATION.*PRÉPARATION/s);
      assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-signal'),'simulation');
      assert.match(await p.locator('.lr-signal').innerText(),/sans position GPS réelle/);
@@ -75,6 +83,10 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      await p.locator('#garageLiveRoute').screenshot({path:path.join(process.env.SP,'place-live-route-'+BR.NAME+'-'+dev+'.png'),scale:'css',animations:'disabled'});
     });
     await check(dev+' · mouvement réduit et hors écran arrêtent la lecture sans saut temporel',async()=>{
+     // Retour au Garage (vue compacte ci-dessus) : mode par défaut rétabli, la lecture exige la Simulation.
+     assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-mode'),'estimate');
+     await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();await p.waitForFunction(()=>GARAGE_LIVE.visible,null,{timeout:5000});
+     await p.locator('[data-lr=simulation]').click();assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-mode'),'simulation');
      await p.emulateMedia({reducedMotion:'reduce'});await p.waitForTimeout(150);await p.clock.runFor(1200);
      await p.waitForFunction(()=>document.querySelector('#garageLiveRoute [data-lr=play]').disabled,null,{timeout:5000});
      assert(await p.locator('[data-lr=play]').isDisabled());
@@ -95,6 +107,48 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();
      await p.waitForFunction(()=>GARAGE_LIVE.visible,null,{timeout:5000});
     });
+    await check(dev+' · position estimée : feux, compte à rebours, vitesse prévue par tronçon, aucun GPS ni réseau',async()=>{
+     const watch=()=>p.evaluate(()=>({gps:FIX&&{...FIX},auto:S.gpsAuto,live:[LIVE.key,LIVE.phase],network:performance.getEntriesByType('resource').filter(x=>/open-meteo|project-osrm/.test(x.name)).length}));
+     const before=await watch();
+     // Départ fictif dans 2 à 3 min (heure murale de Paris, convention de l'app) : trois feux allumés.
+     const dep0=await p.evaluate(()=>{const d=__lrTrip.dep,dep=addMin(localTs(Date.now()),3);__lrTrip={...__lrTrip,dep,arr:addMin(dep,30)};__lrRender();return d;});
+     await p.locator('[data-lr=estimate]').click();
+     const root=p.locator('#garageLiveRoute'),text=k=>p.locator('[data-lr-value='+k+']').innerText(),lit=()=>p.locator('.lr-lights i[data-on=true]').count();
+     assert.equal(await root.getAttribute('data-mode'),'estimate');assert.equal(await root.getAttribute('data-signal'),'estimate');assert.equal(await root.getAttribute('data-live'),'false');
+     assert.equal(await p.locator('[data-lr=estimate]').getAttribute('aria-pressed'),'true');
+     assert.match(await p.locator('.lr-signal').innerText(),/POSITION ESTIMÉE.*vitesse prévue par tronçon \(OSRM\).*aucune position GPS réelle/);
+     assert.match(await p.locator('.lr-mode').innerText(),/ESTIMÉE · AVANT LE DÉPART/);
+     assert.equal(await text('start-label'),'DÉPART DANS');assert.match(await text('start'),/^0[23]:\d\d$/);
+     assert.equal(await lit(),3);assert.equal(await text('speed'),'0');assert.equal(await text('pk'),'0,0');
+     assert(await p.locator('#garageRouteTime').isDisabled());assert(await p.locator('[data-lr=play]').isDisabled());
+     for(const k of ['s1','s2','s3'])assert.match(await text(k),/^≈ \d+ min \d\d s$/);
+     const start=await p.evaluate(()=>{const m=GARAGE_LIVE.marker.getLatLng();return[m.lat,m.lng];});assert.deepEqual(start,[48,2]);
+     // Dernière minute : cinq feux.
+     const c0=await p.evaluate(()=>garageLivePose().est.countdown);await p.clock.fastForward((c0-30)*1000);await p.clock.runFor(1100);
+     assert.equal(await lit(),5);assert.match(await text('start'),/^00:[23]\d$/);
+     // Extinction des feux puis 4 min de route : 1er tronçon prévu à 8 km/h (1 km en 7 min 30 s).
+     await p.clock.fastForward(30000+240000);await p.clock.runFor(1100);
+     assert.equal(await lit(),0);assert.match(await p.locator('.lr-mode').innerText(),/ESTIMÉE · EN ROUTE/);
+     assert.equal(await text('start-label'),'EN ROUTE DEPUIS');assert.match(await text('start'),/^04:0\d$/);assert.equal(await text('speed'),'8');
+     assert.match(await text('pk'),/^0,5$/);assert.match(await text('clock'),/Écoulé depuis le départ prévu · 4 min.*estimation/);
+     const arr=await p.evaluate(()=>__lrTrip.arr.slice(11,16));assert.equal(await text('eta'),arr);assert.equal(await text('eta-label'),'ARRIVÉE ESTIMÉE');
+     const moved=await p.evaluate(()=>{const m=GARAGE_LIVE.marker.getLatLng();return[m.lat,m.lng,GARAGE_LIVE.marker.options.opacity];});
+     assert(moved[0]>48&&moved[2]===1,JSON.stringify(moved));
+     // 2e tronçon : 24 km/h ; puis arrivée estimée.
+     await p.clock.fastForward(6*60000);await p.clock.runFor(1100);assert.equal(await text('speed'),'24');
+     await p.clock.fastForward(22*60000);await p.clock.runFor(1100);
+     assert.match(await p.locator('.lr-mode').innerText(),/ESTIMÉE · ARRIVÉE/);assert.equal(await text('pk'),'8,0');assert.equal(await text('speed'),'0');
+     assert.equal(await text('percent'),'100%');assert.equal(await text('start-label'),'ARRIVÉE ESTIMÉE');
+     const w=p.viewportSize();await p.setViewportSize({width:320,height:896});await p.evaluate(()=>garageLiveEnsure());
+     const sizes=await p.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,targets:[...document.querySelectorAll('#garageLiveRoute .btn')].map(x=>x.getBoundingClientRect().height)}));
+     assert(sizes.scroll<=sizes.width+1,JSON.stringify(sizes));assert(sizes.targets.every(h=>h>=44),JSON.stringify(sizes));
+     await p.setViewportSize(w);await p.evaluate(()=>garageLiveEnsure());
+     await p.evaluate(()=>{const dep=addMin(localTs(Date.now()),-12);__lrTrip={...__lrTrip,dep,arr:addMin(dep,30)};__lrRender();});
+     await p.locator('#garageLiveRoute').screenshot({path:path.join(process.env.SP,'place-live-route-estimee-'+BR.NAME+'-'+dev+'.png'),scale:'css',animations:'disabled'});
+     const after=await watch();assert.deepEqual(after,before);
+     await p.locator('[data-lr=simulation]').click();assert.equal(await root.getAttribute('data-mode'),'simulation');
+     await p.evaluate(d=>{__lrTrip={...__lrTrip,dep:d,arr:addMin(d,30)};__lrRender();},dep0);
+    });
     await check(dev+' · vrai mode GPS alimenté par les fixes canoniques, simulation désactivée',async()=>{
      await p.evaluate(()=>{
       S.gpsAuto=1;PLACE_HOLD=false;PLACE_PENDING=null;PLACE.conf=null;USER_STORE.state.lastDeparture=null;
@@ -105,7 +159,8 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-signal'),'active');
      assert.match(await p.locator('.lr-signal').innerText(),/GPS ACTIF/);
      assert.match(await p.locator('.lr-mode').innerText(),/GPS LIVE/);
-     assert(await p.locator('[data-lr=simulation]').isDisabled());assert(await p.locator('#garageRouteTime').isDisabled());
+     assert(await p.locator('[data-lr=simulation]').isDisabled());assert(await p.locator('[data-lr=estimate]').isDisabled());assert(await p.locator('#garageRouteTime').isDisabled());
+     assert(!(await p.locator('.lr-f1').isVisible()));
      const initial=await p.evaluate(()=>GARAGE_LIVE.gps.fraction);await p.clock.runFor(10000);
      await p.evaluate(()=>{FIX={...FIX,lat:48.008,ts:Date.now()};garageLiveRefresh();});
      assert((await p.evaluate(()=>GARAGE_LIVE.gps.fraction))>initial);
