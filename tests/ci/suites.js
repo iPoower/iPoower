@@ -98,8 +98,8 @@ SUITE.push(['test_wear_consistency.js', 'usure : seuil unique, essieu, fraîcheu
 SUITE.push(['test_f1_pure.js', 'F1 Pure : six moteurs prudents, sans invention ni mutation', false],
   ['e2e70-f1-pure.js', 'F1 Pure : modules OFF par défaut, activation et rechargement PC/iPhone', true]);
 SUITE.push(['test_garage.js', 'Garage : fiches techniques canoniques, relevés, plans hiver, sources et invariants', false],
-  ['e2e71-garage.js', 'Garage : navigation 5 onglets, données véhicules et état, réglages, reload et offline PC/iPhone', true]);
-SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : cinq onglets, détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
+  ['e2e71-garage.js', 'Garage : navigation 7 onglets, données véhicules et état, réglages, reload et offline PC/iPhone', true]);
+SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : sept onglets (dont Live), détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
 SUITE.push(['e2e73-weekly-login.js', 'sécurité iPhone/PC : session 7 jours en IndexedDB, révocation, expiration et refus', true]);
 SUITE.push(['test_route_radar.js', 'Route Radar : points réels, ETA, couverture, fraîcheur et absence de mutation', false],
   ['e2e80-route-radar.js', 'Route Radar PC/iPhone : points météo, replis, annulation, offline, focus et zéro nouvelle requête', true]);
@@ -120,7 +120,7 @@ SUITE.push(['e2e80-journey-replay.js', 'Journey Replay : avant/après, pause, r�
 SUITE.push(['test_mission_control.js', 'Mission Control : projection canonique, provenance, absence, hors-ligne et absence de mutation', false]);
 SUITE.push(['test_ux_mobile.js', 'UX mobile lot 1 : aucun texte sous 11 px, bandeau LIVE compact, cibles 44 pt et libellés', false]);
 SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false],
-  ['e2e81-live-route.js', 'Live Route premium PC/iPhone : vraie carte, simulation, GPS, reprise, focus, thèmes et nettoyage', true]);
+  ['e2e81-live-route.js', 'Onglet Live PC/iPhone (après Trajet) : vraie carte, simulation, GPS, reprise, focus, thèmes et nettoyage', true]);
 SUITE.push(['test_sync_merge.js', 'fusion PC ↔ iPhone (étape 1) : journal cumulatif, relevés additifs, réglages par chemin sans arbitrage d’horloge, état de l’appareil jamais importé', false]);
 SUITE.push(['test_key_recovery_matrix.js', 'clés : appareil vierge, perte des deux appareils, code préréglage ≠ coffre, mauvais code, ancienne copie, Control Vault sans clé', false]);
 SUITE.push(['test_data_coverage.js', 'couverture des données : chaque clé classée, export/Drive conformes au code, exclusions justifiées', false]);
@@ -203,7 +203,7 @@ SUITE.push(['test_display_safe.js', 'affichage sans risque (14/11) : monte enreg
 SUITE.push(['e2e125-audit-navigateurs-1511.js', 'audit navigateurs (15/11) : « Pas de code ? » sur sa ligne à l’écran de verrouillage, « ANALYSE LIMITÉE » en ton neutre (jamais ✓ vert) comme les cartes voiture, RAS vert retrouvé après saisie de la profondeur, météo bloquée (HTTP 429) sans « prévisions déjà chargées » ni « non renseigné bar », PC et iPhone', true]);
 SUITE.push(['test_odo_trend.js', 'Garage · évolution du kilométrage : objectif km ou « à vie » validé, rythme de l’entretien, date d’objectif, objectif atteint, 12 derniers mois, compteur qui recule, historique long jamais tronqué, immutabilité, relevé invraisemblable écarté (chiffre manquant ou en trop), saut refusé dans la boîte de dépôt', false],
   ['e2e126-garage-kilometrage.js', 'Garage · évolution du kilométrage : courbe des relevés, objectif 250 000 km (progression, reste, date, projection) et « à vie », valeur invalide refusée, coffre relu après rechargement, 66 relevés gardés, relevé invraisemblable signalé et confirmation de saisie, PC et iPhone', true]);
-SUITE.push(['e2e127-bureau-arriere-plan.js', 'ordinateur · onglet en arrière-plan : titre et icône = verdict (heure de départ, aucun lieu), pastille de l’app installée dès VIGILANCE, raccourcis 1 à 5 et R (inactifs verrouillé, en saisie, avec modificateur), scénarios doux et neige', true]);
+SUITE.push(['e2e127-bureau-arriere-plan.js', 'ordinateur · onglet en arrière-plan : titre et icône = verdict (heure de départ, aucun lieu), pastille de l’app installée dès VIGILANCE, raccourcis 1 à 7 et R (inactifs verrouillé, en saisie, avec modificateur), scénarios doux et neige', true]);
 SUITE.push(['test_odo_correction.js', 'Garage · correction d’un relevé : marqueur d’annulation (jamais d’effacement), annulation seule, idempotence, re-correction, synchronisation PC ↔ iPhone dans les deux sens, nouveau relevé de l’autre appareil, boîte de dépôt et chronologie', false],
   ['e2e128-garage-correction-releve.js', 'Garage · correction d’un relevé : liste, relevé incohérent mis en évidence, Corriger (confirmation, marqueur, coffre relu après rechargement), Annuler ce relevé, Fermer, PC et iPhone', true]);
 SUITE.push(['e2e129-audit-brave-1611.js', 'audit dans Brave (16/11) : « Quelle voiture prendre ? » sur le prochain trajet affiché avec les mêmes scores que sa carte, vigilance de demain hors du verdict « Ici, maintenant », tuile Pluie en mm/h, « gomme estimée », relevés du même jour, action destructive séparée, PC et iPhone', true]);
@@ -233,7 +233,7 @@ SUITE.push(['e2e147-en-direct-guidage.js', 'Mode « EN DIRECT » v2 · guidage :
 SUITE.push(['e2e148-gps-voiture-libre.js', 'GPS · ouverture : sans trajet, choix de la voiture d’abord (rien d’écrit avant), trajet libre (km au GPS, ni feux ni guidage, compteur sur appui), destination via le Trajet ; trajet programmé : EN DIRECT direct, iPhone et PC', true]);
 SUITE.push(['test_drive_alt.js', 'Altitude du parcours · module pur : points du profil hors lieux enregistrés, profil IGN, altitude interpolée, point haut devant, gel à son altitude', false]);
 SUITE.push(['e2e149-en-direct-altitude.js', 'Mode « EN DIRECT » · altitude : profil IGN hors lieux enregistrés, altitude à la position, point haut devant et température prévue à son altitude (gel mis en évidence), iPhone et PC', true]);
-SUITE.push(['e2e150-onglet-gps.js', 'Onglet GPS : 6 onglets lisibles à 414 et 375 px, sans trajet choix de la voiture puis « Rouler sans destination », avec trajet « Démarrer », plus de bouton EN DIRECT dans Trajet, raccourcis 1 à 6 et retour arrière, iPhone et PC', true]);
+SUITE.push(['e2e150-onglet-gps.js', 'Onglet GPS : 7 onglets lisibles à 414 et 375 px, sans trajet choix de la voiture puis « Rouler sans destination », avec trajet « Démarrer », plus de bouton EN DIRECT dans Trajet, raccourcis 1 à 6 et retour arrière, iPhone et PC', true]);
 SUITE.push(['test_guide_links.js', '« Guider avec… » · module pur : URL exactes des liens officiels Waze, Apple Plans et Google Maps (accents, lieu sans adresse, coordonnées seules), favoris Waze pour domicile et travail, aucun lien pour un lieu enregistré', false]);
 SUITE.push(['e2e151-guider-avec.js', '« Guider avec… » : onglet GPS, rappel du verdict, trois liens officiels exacts, aucune requête avant l’appui, lieu enregistré par favori Waze seulement, iPhone et PC', true]);
 SUITE.push(['e2e154-onglet-depart.js', 'Onglet Départ (CarPlay) : libellé lisible, verdict du trajet, « Lancer dans Plans » en premier avec lien exact, aucune requête avant l’appui, lieu enregistré par favori Waze, plus d’ouverture EN DIRECT automatique, renvoi vers Trajet, arrivée à confirmer, réglage EN DIRECT de l’appareil conservé, iPhone et PC', true]);

@@ -1132,6 +1132,22 @@ body:not(.vgps) #secGps { display: none !important; }
 .vg .wrap .mod:not(#secGarage):not(#settings), .vg #secCars,
 .vg #banners, .vg #jump, .vg #hdrMore, .vg #placeBar,
 .vg #locChips, .vg #dayContext, .vg #decisionCore, .vg .foot { display: none !important; }
+/* LIVE (03/12/2026) : onglet dédié au cockpit TRAJET EN DIRECT, après Trajet ; seule la section Live (et les réglages). */
+.vlv .wrap .mod:not(#secLive):not(#settings), .vlv #secCars,
+.vlv #banners, .vlv #jump, .vlv #hdrMore, .vlv #placeBar,
+.vlv #locChips, .vlv #dayContext, .vlv #decisionCore, .vlv .foot { display: none !important; }
+body:not(.vlv) #secLive { display: none !important; }
+#secLive { gap: 12px; border-color: var(--line2); min-width: 0; }
+#secLive .live-route { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 10px; }
+#secLive .live-route > div { display: grid; gap: 2px; min-width: 0; }
+#secLive .live-route > div:last-child { text-align: right; }
+#secLive .live-route small { color: var(--fg2); font-size: 11px; letter-spacing: .06em; }
+#secLive .live-route b { font-size: 16px; overflow-wrap: anywhere; }
+#secLive .live-route > span { color: var(--accent); font-size: 18px; }
+#secLive .live-caption { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--fg2); font-size: 12.5px; }
+#secLive .live-caption .num { color: var(--fg); font-weight: 700; }
+#secLive .twin-live { margin-top: 0; }
+.twin-live-link { margin: 6px 0 0; } .twin-live-link .btn { min-height: 44px; }
 .garage { gap: 12px; border-color: var(--line2); }
 .garage-lead, .garage-note { color: var(--fg2); font-size: 12.5px; line-height: 1.5; }
 .garage-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; min-width: 0; }

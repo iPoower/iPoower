@@ -1,5 +1,5 @@
 // Onglet GPS (21/11/2026), données FICTIVES, iPhone puis PC, GPS simulé.
-// 6 onglets (Météo, Pneus, Trajet, GPS, Garage, Analyse) lisibles à 414 et 375 px (cibles ≥ 44 px, aucun libellé coupé) ;
+// 7 onglets (Météo, Pneus, Trajet, Live, GPS, Garage, Analyse) lisibles à 414 et 375 px (cibles ≥ 44 px, aucun libellé coupé) ;
 // SANS trajet : onglet GPS → choix de la voiture → « Rouler sans destination » → cockpit EN DIRECT ;
 // AVEC trajet : onglet GPS → carte du trajet → « Démarrer » → cockpit sur CE trajet ; l'onglet Trajet n'a plus de bouton
 // EN DIRECT ; raccourcis 1 à 6 et retour arrière.
@@ -8,7 +8,7 @@ const path = require('path');
 const { session, BR, errors } = require('./lib/context-session');
 let fail = 0; const rows = [], check = (n, ok, d) => { rows.push((ok ? '✅ ' : '❌ ') + n + (ok || !d ? '' : ' · ' + String(d).slice(0, 700))); if (!ok) fail++; };
 const PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const LABELS = ['Météo', 'Pneus', 'Trajet', 'GPS', 'Garage', 'Analyse'];
+const LABELS = ['Météo', 'Pneus', 'Trajet', 'Live', 'GPS', 'Garage', 'Analyse'];
 const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]')].map(b => { const r = b.getBoundingClientRect();
   return { v: b.dataset.v, text: b.textContent.replace(/\s+/g, ' ').trim().replace(/^\S+\s/, ''), key: b.getAttribute('aria-keyshortcuts'), w: Math.round(r.width), h: Math.round(r.height), clip: b.scrollWidth > b.clientWidth + 1 }; }));
 async function run(b, dev) {
@@ -25,7 +25,7 @@ async function run(b, dev) {
   if (dev === 'iphone') for (const w of [414, 375]) {
     await p.setViewportSize({ width: w, height: 860 }); await s.settle(1);
     const t = await tabs(p);
-    check(`${dev} ${w} px · 6 onglets dans l’ordre ${t.map(x => x.text).join(' · ')}, raccourcis 1 à 6, cibles ≥ 44 px, aucun libellé coupé (largeur ${Math.min(...t.map(x => x.w))} px au moins)`,
+    check(`${dev} ${w} px · 7 onglets dans l’ordre ${t.map(x => x.text).join(' · ')}, raccourcis 1 à 7, cibles ≥ 44 px, aucun libellé coupé (largeur ${Math.min(...t.map(x => x.w))} px au moins)`,
       JSON.stringify(t.map(x => x.text)) === JSON.stringify(LABELS) && t.every((x, i) => x.key === String(i + 1) && x.h >= 44 && x.w >= 44 && !x.clip), JSON.stringify(t));
     if (process.env.SP) await p.locator('#viewSeg').screenshot({ path: path.join(process.env.SP, `onglets-${w}.png`) }).catch(() => {});
   }
@@ -61,13 +61,13 @@ async function run(b, dev) {
   const o = await p.evaluate(() => ({ open: DRIVE.open, key: DRIVE.key, free: !!DRIVE.free, shown: !document.getElementById('liveDrive').hidden }));
   check(`${dev} · AVEC trajet : « Démarrer » → cockpit EN DIRECT sur ce trajet`, o.open && o.shown && !o.free && o.key === key.key, JSON.stringify({ o, key }));
   await p.locator('#liveDrive [data-act=drive-close]').last().click(); await s.settle(2);
-  // Raccourcis 1 à 6 (ordinateur) et retour arrière (historique des vues).
+  // Raccourcis 1 à 7 (ordinateur) et retour arrière (historique des vues).
   if (dev === 'pc') {
     await p.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
     const seq = [];
-    for (const k of ['1', '2', '3', '4', '5', '6']) { await p.keyboard.press(k); await s.settle(0.3); seq.push(await p.evaluate(() => UI.view)); }
-    check(`${dev} · touches 1 à 6 : ${seq.join(', ')}`, seq.join(',') === 'meteo,pneus,trajet,gps,garage,analyse', seq.join(','));
-    await p.keyboard.press('4'); await s.settle(0.5); await p.keyboard.press('5'); await s.settle(0.5);
+    for (const k of ['1', '2', '3', '4', '5', '6', '7']) { await p.keyboard.press(k); await s.settle(0.3); seq.push(await p.evaluate(() => UI.view)); }
+    check(`${dev} · touches 1 à 7 : ${seq.join(', ')}`, seq.join(',') === 'meteo,pneus,trajet,live,gps,garage,analyse', seq.join(','));
+    await p.keyboard.press('5'); await s.settle(0.5); await p.keyboard.press('6'); await s.settle(0.5);
     await p.evaluate(() => history.back()); await s.settle(1); const b1 = await p.evaluate(() => UI.view);
     await p.evaluate(() => history.back()); await s.settle(1); const b2 = await p.evaluate(() => UI.view);
     check(`${dev} · retour arrière : Garage → GPS → Analyse`, b1 === 'gps' && b2 === 'analyse', JSON.stringify({ b1, b2 }));
