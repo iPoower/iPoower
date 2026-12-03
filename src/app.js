@@ -1158,6 +1158,11 @@ function renderNotice() {
   // Fournisseur limité (HTTP 429) : ce n'est pas une panne de connexion. Le bouton reste désactivé jusqu'à la reprise automatique.
   const why = limited ? `Open-Meteo limite les requêtes de ton adresse réseau (HTTP 429${pause.kind === 'day' ? ', quota journalier' : pause.kind === 'hour' ? ', quota horaire' : ''}). Reprise automatique après ${resume}. Ta connexion fonctionne : sur un réseau partagé (Relais privé iCloud, VPN, Wi-Fi public), la limite peut venir d’autres utilisateurs de la même adresse. Aucune valeur n’est inventée.`
     : `Open-Meteo n’a pas répondu${err ? ' (' + esc(err) + ')' : ''}. Aucune valeur n’est inventée : l’analyse reste vide tant que les données réelles manquent. Cela arrive hors ligne ou quand le réseau bloque l’accès aux services externes.`;
+  // App verrouillée (retour du 02/12/2026) : refreshAll n'interroge rien tant que le coffre est fermé (lieux chiffrés). Le message
+  // n'accuse donc plus Open-Meteo : la météo s'affiche après le déverrouillage, sans « Réessayer » (il ne ferait rien).
+  if (storeLocked() && !busy && !limited) { setContent(`<div class="notice" data-k="weather-locked"><h3>Météo après le déverrouillage</h3>
+    <p class="muted">Tes lieux sont dans le coffre chiffré : aucune météo n’est demandée tant que l’app est verrouillée. Entre ton code pour l’afficher.</p>
+    <div class="chips"><button class="btn" data-act="demo" data-scn="froid">Voir la démo (données simulées)</button></div></div>`); return; }
   // le déverrouillage reste possible quand la météo manque (premier lancement hors ligne, fournisseur en panne)
   setContent(`<div class="notice"><h3>${busy ? 'Chargement de la météo…' : limited ? 'Fournisseur météo limité' : 'Météo indisponible'}</h3>
     <p class="muted">${busy ? 'Interrogation d’Open-Meteo.' : why}</p>
