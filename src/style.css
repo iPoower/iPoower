@@ -509,6 +509,13 @@ html { scroll-behavior: smooth; }
   #viewSeg .seg.view { display: flex; width: 100%; max-width: 1080px; margin: 0 auto; }
   #viewSeg .seg.view button { flex: 1; min-width: 0; min-height: 44px; padding-inline: 4px; font-size: 13px; }
 }
+/* Sept onglets (Live, 03/12/2026) : sous 360 px, la barre va bord à bord (zones de sécurité iOS conservées)
+   pour garder chaque onglet ≥ 44 px de large, y compris sur iPhone SE (320 px). */
+@media (max-width: 360px) {
+  #viewSeg { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  #viewSeg .seg.view { border-inline: 0; border-radius: 0; }
+  #viewSeg .seg.view button { padding-inline: 1px; }
+}
 body:not(.vm):not(.vt):not(.va) #secCur,
 body:not(.vm):not(.vt):not(.va) #secChart,
 body:not(.vm):not(.vt):not(.va) #secDays,
@@ -1132,6 +1139,22 @@ body:not(.vgps) #secGps { display: none !important; }
 .vg .wrap .mod:not(#secGarage):not(#settings), .vg #secCars,
 .vg #banners, .vg #jump, .vg #hdrMore, .vg #placeBar,
 .vg #locChips, .vg #dayContext, .vg #decisionCore, .vg .foot { display: none !important; }
+/* LIVE (03/12/2026) : onglet dédié au cockpit TRAJET EN DIRECT, après Trajet ; seule la section Live (et les réglages). */
+.vlv .wrap .mod:not(#secLive):not(#settings), .vlv #secCars,
+.vlv #banners, .vlv #jump, .vlv #hdrMore, .vlv #placeBar,
+.vlv #locChips, .vlv #dayContext, .vlv #decisionCore, .vlv .foot { display: none !important; }
+body:not(.vlv) #secLive { display: none !important; }
+#secLive { gap: 12px; border-color: var(--line2); min-width: 0; }
+#secLive .live-route { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 10px; }
+#secLive .live-route > div { display: grid; gap: 2px; min-width: 0; }
+#secLive .live-route > div:last-child { text-align: right; }
+#secLive .live-route small { color: var(--fg2); font-size: 11px; letter-spacing: .06em; }
+#secLive .live-route b { font-size: 16px; overflow-wrap: anywhere; }
+#secLive .live-route > span { color: var(--accent); font-size: 18px; }
+#secLive .live-caption { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--fg2); font-size: 12.5px; }
+#secLive .live-caption .num { color: var(--fg); font-weight: 700; }
+#secLive .twin-live { margin-top: 0; }
+.twin-live-link { margin: 6px 0 0; } .twin-live-link .btn { min-height: 44px; }
 .garage { gap: 12px; border-color: var(--line2); }
 .garage-lead, .garage-note { color: var(--fg2); font-size: 12.5px; line-height: 1.5; }
 .garage-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; min-width: 0; }

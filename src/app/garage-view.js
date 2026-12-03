@@ -282,8 +282,8 @@ function renderGarage() {
   const el = $('#secGarage');
   if (!el) return;
   el.hidden = UI.view !== 'garage';
-  if (el.hidden) { garageMotionDetach(); garageLiveDetach(); if (el.innerHTML) el.innerHTML = ''; renderGarage.last = null; return; }
-  if (LOCKED()) { garageMotionDetach(); garageLiveDetach(); el.innerHTML = '<p class="sub">Déverrouille Race Control pour retrouver les fiches chiffrées.</p>'; renderGarage.last = null; return; }
+  if (el.hidden) { garageMotionDetach(); if (el.innerHTML) el.innerHTML = ''; renderGarage.last = null; return; }
+  if (LOCKED()) { garageMotionDetach(); el.innerHTML = '<p class="sub">Déverrouille Race Control pour retrouver les fiches chiffrées.</p>'; renderGarage.last = null; return; }
   const active = appActiveCar(), today = nowIn('Europe/Paris').slice(0, 10), cars = Garage.overview(S.cars, active && active.id, tyreStateOf)
     .map(c => { const raw = S.cars.find(x => x && x.id === c.id); return { ...c, maintenance: Garage.maintenance(raw, { today, kmPerDay: raw ? kmPerDay(raw) : null, odoEveryDays: GARAGE_ODO_EVERY_DAYS }) }; });
   const trip = APP_CONTEXT.snapshot && (APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip);
@@ -306,7 +306,7 @@ function renderGarage() {
   const html = JSON.stringify(parts);
   // Une projection identique conserve le geste en cours, le focus et les extensions F1.
   // Une vraie modification reste visible, en gardant les plans hiver ouverts par véhicule.
-  if (html === renderGarage.last) { garageMotionAttach(el); garageLiveAttach(trip, selected); return; }
+  if (html === renderGarage.last) { garageMotionAttach(el); return; }
   const focused = document.activeElement, inGarage = focused && el.contains(focused), carNode = inGarage && focused.closest('[data-garage-car]');
   const token = inGarage ? { id: focused.id, act: focused.dataset.act, car: carNode && carNode.dataset.garageCar,
     plan: focused.tagName === 'SUMMARY' && focused.parentElement.classList.contains('garage-plan') } : null;
@@ -315,35 +315,17 @@ function renderGarage() {
   // Volet « Coût & rentabilité » : resté ouvert après un enregistrement (le rendu remplace la fiche).
   const budgetOpen = new Set([...el.querySelectorAll('.garage-economics[open]')].map(d => d.dataset.garageEconomics));
   const foldFocus = uxFocusKey(el);
-  if (!el.querySelector('#twinGarageBody')) el.innerHTML = GARAGE_STYLE + LIVE_ROUTE_STYLE + ECON_STYLE + INBOX_STYLE +
+  if (!el.querySelector('#twinGarageBody')) el.innerHTML = GARAGE_STYLE + ECON_STYLE + INBOX_STYLE +
     '<div class="mod-h"><h2>🛠️ GARAGE NUMÉRIQUE</h2><span class="src obs">LE GARAGE · données enregistrées</span></div>' +
-    '<div class="twin-intro"><p>Véhicules · prochain trajet · préparation explicable.</p><div class="mission-actions"><a class="btn sm twin-jump" href="#missionControl">PROCHAINE MISSION ↓</a><a class="btn sm twin-jump" href="#garageTrip">Voir le trajet en direct ↓</a></div></div>' +
+    '<div class="twin-intro"><p>Véhicules · prochain trajet · préparation explicable.</p><div class="mission-actions"><a class="btn sm twin-jump" href="#missionControl">PROCHAINE MISSION ↓</a><a class="btn sm twin-jump" href="#garageTrip">Prochain trajet ↓</a><button type="button" class="btn sm twin-jump" data-act="view" data-v="live">🏎️ Ouvrir le Live</button></div></div>' +
     '<div id="twinGarageBody" class="twin-body">' + Object.keys(parts).map(k=>'<div data-twin-part="' + k + '"></div>').join('') + '</div>' +
     '<p class="garage-note">Les profondeurs et contrôles sont saisis par toi. La pression affichée est une cible, pas une mesure en temps réel. Aucun capteur moteur, diagnostic OBD ou historique de réparations n’est disponible.</p>';
   for (const [key, content] of Object.entries(parts)) {
     const part = el.querySelector('[data-twin-part="' + key + '"]');
     if (part._garageHTML !== content) {
-      // Les prévisions peuvent changer pendant un geste. Le cockpit conserve
-      // son DOM, sa carte, son zoom et son curseur ; son adaptateur invalide
-      // séparément les données d'un trajet effectivement remplacé.
-      const liveRoot = key === 'trip' && part.querySelector('#garageLiveRoute');
+      // Le cockpit TRAJET EN DIRECT vit dans l'onglet Live (03/12) : ici, la scène illustrative seule.
       if (key === 'trip') garageMotionDetach();
-      const template = liveRoot && document.createElement('template');
-      if (template) template.innerHTML = content;
-      const incoming = template && template.content.querySelector('#garageTrip');
-      const slot = incoming && incoming.querySelector('#garageLiveRoute');
-      if (slot && liveRoot.parentElement.id === 'garageTrip') {
-        // Ne pas déconnecter le cockpit, même provisoirement : un input retiré
-        // puis réinséré perdrait son focus et sa capture du pointeur.
-        const parent = liveRoot.parentElement, before = document.createDocumentFragment(), after = document.createDocumentFragment();
-        let passed = false;
-        for (const child of [...incoming.childNodes]) {
-          if (child === slot) { passed = true; continue; }
-          (passed ? after : before).appendChild(child);
-        }
-        for (const child of [...parent.childNodes]) if (child !== liveRoot) child.remove();
-        parent.insertBefore(before, liveRoot); parent.appendChild(after);
-      } else part.innerHTML = content;
+      part.innerHTML = content;
       part._garageHTML = content;
     }
   }
@@ -360,5 +342,4 @@ function renderGarage() {
     if (target) target.focus({ preventScroll:true });
   }
   garageMotionAttach(el);
-  garageLiveAttach(trip, selected);
 }

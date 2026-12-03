@@ -1,4 +1,4 @@
-// Vraie vue Garage + Leaflet, uniquement sur route, météo et positions fictives.
+// Vrai onglet Live (après Trajet) + Leaflet, uniquement sur route, météo et positions fictives.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { session, BR, errors } = require('./lib/context-session');
@@ -13,7 +13,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
     await s.c.route(/arcgisonline|tile\.openstreetmap/,r=>r.fulfill({status:200,contentType:'image/svg+xml',body:
      '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#131c26"/><path d="M0 110H256M100 0V256M0 220L256 15" stroke="#283847" stroke-width="6"/><text x="12" y="40" fill="#637487" font-size="10">FOND FICTIF · ESSAI</text></svg>'}));
     await p.evaluate(()=>{
-     UI.view='garage';renderAll();APP_CONTEXT.rendering=true;
+     UI.view='live';renderAll();APP_CONTEXT.rendering=true;
      const hs=[{t:'2026-10-20T08:00',T:9,P:0,vis:10000,wind:8,gust:12,code:3},
       {t:'2026-10-20T08:00',T:7,P:1.5,vis:800,wind:18,gust:30,code:45}];
      M.liveRouteFixture={hs,mode:'live',days:[]};RAW.liveRouteFixture={t:Date.now()};
@@ -21,14 +21,19 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      window.__lrTrip={key:'live-route-fixture',src:'local',from:'Lieu A',to:'Lieu B',dep,arr:addMin(dep,30),running:false,
       l:{routed:true,byTime:true,km:8,min:30,from:{lat:48,lon:2},to:{lat:48.02,lon:2.06},g:[[48,2],[48.02,2],[48.02,2.06]],pts:[{f:.25,km:1},{f:.5,km:4},{f:.75,km:7}]},
       seq:[{hs,i:0,f:0,lat:48,lon:2,t:dep},{hs,i:1,f:.65,lat:48.02,lon:2.02,t:addMin(dep,20)},{hs,i:0,f:1,lat:48.02,lon:2.06,t:addMin(dep,30)}]};
-     window.__lrRender=()=>{APP_CONTEXT.snapshot=Object.freeze({...APP_CONTEXT.snapshot,nextTrip:__lrTrip,activeTrip:__lrTrip&&__lrTrip.running?__lrTrip:null});renderGarage();};
+     window.__lrRender=()=>{APP_CONTEXT.snapshot=Object.freeze({...APP_CONTEXT.snapshot,nextTrip:__lrTrip,activeTrip:__lrTrip&&__lrTrip.running?__lrTrip:null});renderLive();};
      __lrRender();
     });
     await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();
     await p.waitForFunction(()=>!!GARAGE_LIVE.map&&!!GARAGE_LIVE.marker);
-    await check(dev+' · carte Leaflet, même Garage premium et même silhouette',async()=>{
-     assert.equal(await p.locator('#viewSeg [data-act=view]').count(),6);
-     assert.equal(await p.locator('.garage-car').count(),2);
+    await check(dev+' · onglet Live dédié après Trajet : carte Leaflet et même silhouette',async()=>{
+     assert.equal(await p.locator('#viewSeg [data-act=view]').count(),7);
+     assert.deepEqual(await p.locator('#viewSeg [data-act=view]').evaluateAll(b=>b.map(x=>x.dataset.v)),['meteo','pneus','trajet','live','gps','garage','analyse']);
+     assert.equal(await p.locator('#viewSeg [data-v=live]').getAttribute('aria-pressed'),'true');
+     assert.equal(await p.locator('#secLive #garageLiveRoute').count(),1);
+     assert.equal(await p.locator('#secGarage #garageLiveRoute').count(),0);
+     assert(await p.locator('#secLive').isVisible());assert(!(await p.locator('#secGarage').isVisible()));
+     assert.match(await p.locator('#secLive .live-route').innerText(),/Lieu A[\s\S]*Lieu B/);
      assert.equal(await p.locator('#garageLiveRoute .leaflet-container').count(),1);
      assert.equal(await p.locator('#garageLiveRoute .lr-vehicle-icon .twin-car-svg').count(),1);
      assert.equal(await p.locator('#garageLiveRoute .lr-sectors span').count(),3);
@@ -61,7 +66,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      const result=await p.evaluate(()=>{
       const root=GARAGE_LIVE.root,map=GARAGE_LIVE.map,slider=root.querySelector('input');slider.focus();const f=GARAGE_LIVE.fraction;
       map.setZoom(12);const zoom=map.getZoom();const original=JSON.stringify(__lrTrip);
-      for(let i=0;i<12;i++)renderGarage();const unchanged=original===JSON.stringify(__lrTrip);
+      for(let i=0;i<12;i++)renderLive();const unchanged=original===JSON.stringify(__lrTrip);
       M.liveRouteFixture.hs[0].T=10;const updated=JSON.stringify(__lrTrip);__lrRender();
       return{sameRoot:root===GARAGE_LIVE.root,sameMap:map===GARAGE_LIVE.map,focus:document.activeElement===slider,f:GARAGE_LIVE.fraction,expected:f,zoom:map.getZoom(),expectedZoom:zoom,unchanged:unchanged&&updated===JSON.stringify(__lrTrip)};
      });
@@ -69,7 +74,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
     });
     await check(dev+' · vue compacte et thèmes sans débordement sur 320, 375, 414 et PC',async()=>{
      await p.locator('[data-lr=compact]').click();assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-compact'),'true');
-     await p.evaluate(()=>{UI.view='meteo';renderGarage();UI.view='garage';__lrRender();});
+     await p.evaluate(()=>{UI.view='meteo';renderLive();UI.view='live';__lrRender();});
      await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();await p.waitForFunction(()=>!!GARAGE_LIVE.map);
      assert.equal(await p.locator('[data-lr=compact]').getAttribute('aria-pressed'),'true');
      await p.locator('[data-lr=compact]').click();
@@ -83,7 +88,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      await p.locator('#garageLiveRoute').screenshot({path:path.join(process.env.SP,'place-live-route-'+BR.NAME+'-'+dev+'.png'),scale:'css',animations:'disabled'});
     });
     await check(dev+' · mouvement réduit et hors écran arrêtent la lecture sans saut temporel',async()=>{
-     // Retour au Garage (vue compacte ci-dessus) : mode par défaut rétabli, la lecture exige la Simulation.
+     // Retour au Live (vue compacte ci-dessus) : mode par défaut rétabli, la lecture exige la Simulation.
      assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-mode'),'estimate');
      await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();await p.waitForFunction(()=>GARAGE_LIVE.visible,null,{timeout:5000});
      await p.locator('[data-lr=simulation]').click();assert.equal(await p.locator('#garageLiveRoute').getAttribute('data-mode'),'simulation');
@@ -97,13 +102,14 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      const viewport=p.viewportSize();
      // Un viewport court garantit un vrai passage hors écran, y compris sur PC.
      // Attendre la géométrie puis IntersectionObserver, pas un délai fixe de 150 ms.
+     // Dans l'onglet Live, le cockpit est en haut de page : on le fait sortir par le haut (marge de défilement d'essai).
      await p.setViewportSize({...viewport,height:360});
-     await p.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+     await p.evaluate(()=>{document.body.style.paddingBottom='300vh';const r=document.querySelector('#garageLiveRoute').getBoundingClientRect();scrollTo({top:scrollY+r.bottom+20,behavior:'instant'});});
      await p.waitForFunction(()=>{const r=document.querySelector('#garageLiveRoute').getBoundingClientRect();return r.top>=innerHeight||r.bottom<=0;},null,{timeout:5000});
      await p.waitForFunction(()=>!GARAGE_LIVE.visible&&!GARAGE_LIVE.playing,null,{timeout:5000});
      assert.equal(await p.evaluate(()=>GARAGE_LIVE.playing),false);
      const f=await p.evaluate(()=>GARAGE_LIVE.fraction);await p.clock.runFor(3000);assert.equal(await p.evaluate(()=>GARAGE_LIVE.fraction),f);
-     await p.setViewportSize(viewport);
+     await p.setViewportSize(viewport);await p.evaluate(()=>{document.body.style.paddingBottom='';});
      await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();
      await p.waitForFunction(()=>GARAGE_LIVE.visible,null,{timeout:5000});
     });
@@ -198,13 +204,18 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.deepEqual(state.marker,state.start);
      assert.equal(await p.locator('[data-lr-value=distance]').innerText(),'—');
     });
-    await check(dev+' · annulation, trajet sans géométrie et sortie du Garage nettoient la carte',async()=>{
+    await check(dev+' · annulation, trajet sans géométrie et sortie du Live nettoient la carte',async()=>{
      await p.evaluate(()=>{LIVE.phase='idle';LIVE.key=null;__lrTrip={...__lrTrip,key:'route-remplacée',running:false,l:{routed:false},planL:null,seq:[]};__lrRender();});
      assert.equal(await p.locator('#garageLiveRoute .lr-vehicle-icon').count(),0);
      await p.evaluate(()=>{__lrTrip=null;__lrRender();});assert.equal(await p.locator('#garageLiveRoute').count(),0);
      const clean=await p.evaluate(()=>({map:GARAGE_LIVE.map,observer:GARAGE_LIVE.observer,timer:GARAGE_LIVE.timer,raf:GARAGE_LIVE.raf,trip:GARAGE_LIVE.trip}));
      assert.deepEqual(clean,{map:null,observer:null,timer:null,raf:null,trip:null});
-     assert.equal(await p.locator('.garage-car').count(),2);
+     assert.match(await p.locator('#secLive .garage-empty').innerText(),/Aucun prochain trajet/);
+     // Le Garage n'héberge plus le cockpit : un bouton y ouvre l'onglet Live.
+     await p.evaluate(()=>{APP_CONTEXT.rendering=false;chooseView('garage');});assert.equal(await p.locator('.garage-car').count(),2);
+     assert.equal(await p.locator('#secGarage #garageLiveRoute').count(),0);assert.equal(await p.locator('#secLive').innerHTML(),'');
+     await p.locator('#secGarage .twin-intro [data-v=live]').click();
+     assert.equal(await p.evaluate(()=>UI.view),'live');assert(await p.locator('#secLive').isVisible());
     });
     await check(dev+' · aucune violation CSP',async()=>assert.deepEqual(await p.evaluate(()=>window.__csp),[]));
    }finally{await s.c.close();}

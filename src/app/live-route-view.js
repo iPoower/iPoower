@@ -83,7 +83,7 @@ function garageLiveDetach() {
 }
 function garageLiveAllowed() {
   return !!(GARAGE_LIVE.root && GARAGE_LIVE.root.isConnected && GARAGE_LIVE.visible &&
-    !GARAGE_LIVE.suspended && !document.hidden && UI.view === 'garage' && !LOCKED());
+    !GARAGE_LIVE.suspended && !document.hidden && UI.view === 'live' && !LOCKED());
 }
 function garageLiveRadar() {
   const t = GARAGE_LIVE.trip, sourceFor = garageWeatherSources(), sources = [];
@@ -327,7 +327,7 @@ function garageLivePulse() {
   const s = GARAGE_LIVE; clearTimeout(s.timer); s.timer = null;
   if (!garageLiveAllowed()) { if (LOCKED()) garageLiveDetach(); return; }
   const canonical = APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip;
-  if (garageLiveContext(canonical) !== s.context) { renderGarage(); return; }
+  if (garageLiveContext(canonical) !== s.context) { renderLive(); return; }
   garageLiveRefresh();
   s.timer = setTimeout(garageLivePulse, 1000);
 }
@@ -387,6 +387,35 @@ function garageLiveVisibility() {
   if (document.hidden || s.suspended) {
     s.resumeAfter = Date.now() + 1; garageLivePause(); clearTimeout(s.timer); s.timer = null; garageLiveRefresh();
   } else { garageLiveEnsure(); garageLivePulse(); }
+}
+// ONGLET LIVE (03/12) : le cockpit a sa propre surface, après Trajet. Même contexte partagé que le Garage (trajet actif,
+// sinon prochain trajet ; voiture confirmée, sinon affichée) : aucune donnée, requête ni stockage nouveaux. Le DOM du
+// cockpit est conservé entre deux rendus (carte, zoom, curseur, focus) ; seul l'en-tête du trajet est réécrit.
+function renderLive() {
+  const el = $('#secLive');
+  if (!el) return;
+  el.hidden = UI.view !== 'live';
+  if (el.hidden) { if (el.innerHTML) { garageLiveDetach(); el.innerHTML = ''; } return; }
+  if (LOCKED()) { garageLiveDetach(); el.innerHTML = '<div class="mod-h"><h2>🏎️ LIVE</h2></div><p class="sub">Déverrouille Race Control pour retrouver le Live.</p>'; return; }
+  const trip = APP_CONTEXT.snapshot && (APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip);
+  const active = appActiveCar(), cars = Garage.overview(S.cars, active && active.id, tyreStateOf), shown = appDisplayedCar();
+  const car = cars.find(c => c.active) || (shown && cars.find(c => c.id === shown.id)) || null;
+  const scene = trip ? Garage.preview(trip, { sourceFor: garageWeatherSources(), offline: offlineNow(), now: Date.now(), freshness: Reliability.freshState,
+    frostFor: q => q && q.hs ? frostHour(q.hs, q.i) : null }) : null;
+  const ready = !!(scene && scene.available);
+  const times = ready ? (scene.departure ? scene.departure.slice(8, 10) + '/' + scene.departure.slice(5, 7) + ' · ' + scene.departure.slice(11, 16) : 'Horaire à confirmer') +
+    (scene.arrival ? ' → ' + scene.arrival.slice(11, 16) : '') : '';
+  const head = ready ? '<div class="live-route"><div><small>DÉPART</small><b>' + esc(scene.from) + '</b></div><span aria-hidden="true">→</span><div><small>DESTINATION</small><b>' + esc(scene.to) + '</b></div></div>' +
+    '<p class="live-caption"><span class="num">' + esc(times) + '</span><span>' + esc(car ? car.name + (car.active ? ' · voiture active' : ' · affichée, non confirmée pour le trajet') : 'Voiture du trajet à choisir') + '</span></p>' :
+    '<p class="garage-empty">Aucun prochain trajet connu : le Live s’active dès qu’un trajet est prévu (agenda, Trajet ou travail).</p>';
+  if (!el.querySelector('[data-live-part=head]')) el.innerHTML = LIVE_ROUTE_STYLE +
+    '<div class="mod-h"><h2>🏎️ LIVE</h2><span class="src est">TRAJET EN DIRECT · estimation, simulation ou GPS</span></div>' +
+    '<div data-live-part="head"></div><div data-live-part="cockpit"></div>';
+  const headNode = el.querySelector('[data-live-part=head]'), slot = el.querySelector('[data-live-part=cockpit]');
+  if (headNode._liveHTML !== head) { headNode.innerHTML = head; headNode._liveHTML = head; }
+  if (!ready) { if (slot.firstChild) { garageLiveDetach(); slot.innerHTML = ''; } return; }
+  if (!slot.querySelector('#garageLiveRoute')) slot.innerHTML = garageLiveHtml();
+  garageLiveAttach(trip, car);
 }
 document.addEventListener('visibilitychange', garageLiveVisibility);
 window.addEventListener('pagehide', () => { GARAGE_LIVE.suspended = true; garageLiveVisibility(); });

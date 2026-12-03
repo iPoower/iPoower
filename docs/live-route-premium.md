@@ -1,6 +1,6 @@
-# LIVE ROUTE dans Twin Garage
+# LIVE ROUTE · onglet Live
 
-Le panneau du prochain trajet conserve Twin Garage, ses fiches, ses silhouettes SVG, ses thèmes et ses cinq onglets. Un cockpit cartographique précède la scène illustrative existante. Aucun second Garage ni second contexte de destination n'est créé.
+Depuis le 03/12/2026, le cockpit cartographique TRAJET EN DIRECT a son propre onglet, « 🏎️ Live », placé juste après Trajet (raccourci clavier 4 ; GPS, Garage et Analyse passent à 5, 6 et 7). L'onglet affiche le trajet actif, sinon le prochain trajet (départ → destination, horaires, voiture), puis le cockpit. Il lit le même contexte partagé que le Garage : aucun second contexte de destination, aucune donnée, requête ni stockage nouveaux. Le Garage garde ses fiches, ses silhouettes SVG et sa scène illustrative du prochain trajet ; un bouton « 🏎️ Ouvrir le Live » y mène.
 
 ## Comportement
 
@@ -18,13 +18,13 @@ Le panneau du prochain trajet conserve Twin Garage, ses fiches, ses silhouettes 
 
 La carte, le curseur et la lecture vivent en mémoire. Aucune clé, migration, sauvegarde, autorisation, dépendance, règle de déploiement ou Service Worker supplémentaire. Le trajet domicile-travail réutilise `tripGeo` et son cache cartographique historique `twrc.croute`, avec les mêmes arrondis privés ; le nouveau cockpit ne crée pas de format persistant.
 
-Le DOM du cockpit reste identique pendant les mises à jour météo : zoom, geste et focus sont conservés. Changer réellement de trajet invalide géométrie, anciennes positions et réponses asynchrones. Sortir du Garage ou annuler le trajet nettoie carte, marqueurs, observateur et minuteurs. Effacer ou désactiver le GPS supprime aussi le dernier repère mémorisé par ce cockpit. La lecture s'arrête hors écran, en arrière-plan ou à l'expiration de session ; l'événement d'expiration du coffre déclenche son nettoyage.
+Le DOM du cockpit reste identique pendant les mises à jour météo : zoom, geste et focus sont conservés. Changer réellement de trajet invalide géométrie, anciennes positions et réponses asynchrones. Quitter l'onglet Live ou annuler le trajet nettoie carte, marqueurs, observateur et minuteurs. Effacer ou désactiver le GPS supprime aussi le dernier repère mémorisé par ce cockpit. La lecture s'arrête hors écran, en arrière-plan ou à l'expiration de session ; l'événement d'expiration du coffre déclenche son nettoyage.
 
 Les ETA sont des estimations proportionnelles à la durée de l'itinéraire, sans trafic, et non un système de navigation. Si la géométrie courante est celle du parcours restant, le HUD le dit explicitement. Les distances issues d'une géométrie simplifiée sont approximatives.
 
 ## Validation
 
-`test_live_route.js` couvre géométrie, immutabilité, distances, orientations, GPS périmé/imprécis, suspension, téléportation, croisements et météo ponctuelle, ainsi que le profil OSRM (réciprocité temps ↔ distance, vitesses par tronçon, secteurs, points incohérents écartés), la position estimée (feux, compte à rebours, en route, arrivée, heure toujours fournie) et l'indépendance du mode GPS vis-à-vis de l'horloge. `e2e81-live-route.js` exerce aussi la position estimée sur l'horloge de test (trois puis cinq feux, 8 puis 24 km/h prévus, arrivée, 320 px, aucun GPS ni réseau). `e2e81-live-route.js` exerce la vraie vue Garage et Leaflet sur fixtures uniquement : PC/iPhone, deux thèmes, 320/375/414/1280 px, curseur/clavier, lecture/pause, réduction du mouvement, conservation du zoom/focus, GPS et nettoyage. Les deux suites sont inscrites dans le registre CI existant et ses contrôles de couverture : 121 suites, 180 exécutions applicables.
+`test_live_route.js` couvre géométrie, immutabilité, distances, orientations, GPS périmé/imprécis, suspension, téléportation, croisements et météo ponctuelle, ainsi que le profil OSRM (réciprocité temps ↔ distance, vitesses par tronçon, secteurs, points incohérents écartés), la position estimée (feux, compte à rebours, en route, arrivée, heure toujours fournie) et l'indépendance du mode GPS vis-à-vis de l'horloge. `e2e81-live-route.js` exerce aussi la position estimée sur l'horloge de test (trois puis cinq feux, 8 puis 24 km/h prévus, arrivée, 320 px, aucun GPS ni réseau). `e2e81-live-route.js` exerce le vrai onglet Live (7 onglets, ordre, cockpit absent du Garage, bouton du Garage vers le Live) et Leaflet sur fixtures uniquement : PC/iPhone, deux thèmes, 320/375/414/1280 px, curseur/clavier, lecture/pause, réduction du mouvement, conservation du zoom/focus, GPS et nettoyage. Les deux suites sont inscrites dans le registre CI existant et ses contrôles de couverture : 121 suites, 180 exécutions applicables.
 
 La matrice distante complète sur le SHA exact reste nécessaire avant fusion. L'environnement local refuse le démarrage Chromium (`socket(): Operation not permitted`) ; cet échec d'environnement ne vaut pas validation navigateur. Aucun essai Safari/PWA sur iPhone physique n'a été effectué.
 
