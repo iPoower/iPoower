@@ -1,5 +1,7 @@
-/* LIVE ROUTE : projection éphémère du trajet canonique. Aucun réseau, stockage,
- * GPS supplémentaire ou déduction du mouvement à partir de l'heure prévue. */
+/* LIVE ROUTE : projection éphémère du trajet canonique. Aucun réseau, stockage ou GPS supplémentaire.
+ * Le mode GPS ne déduit jamais un mouvement de l'horloge. Seul le mode ESTIMÉE, nommé comme tel, place le
+ * véhicule d'après le départ prévu et la vitesse prévue par tronçon (points OSRM déjà portés par le trajet),
+ * avec l'heure fournie par l'appelant : une estimation, jamais une position. */
 const LiveRoute = (() => {
   const finite = Number.isFinite, RAD = Math.PI / 180, R = 6371000;
   const clamp = f => Math.max(0, Math.min(1, f));
@@ -21,7 +23,68 @@ const LiveRoute = (() => {
     const min = leg && finite(leg.min) && leg.min > 0 ? leg.min : null;
     const km = leg && finite(leg.km) && leg.km > 0 ? leg.km : total / 1000;
     return { key: trip.key, pts, cumulative, total, km, min, distanceKind: leg && finite(leg.km) ? 'Distance itinéraire' : 'Distance du tracé',
-      remainingRoute: !!(leg && leg === trip.l && trip.running && !trip.planL), signature: JSON.stringify(pts) };
+      remainingRoute: !!(leg && leg === trip.l && trip.running && !trip.planL), signature: JSON.stringify(pts), profile: profile(leg, km) };
+  }
+  // Profil temps → distance du trajet : points OSRM déjà portés par l'étape (pts[].f = fraction du TEMPS de parcours,
+  // pts[].km = distance cumulée). Nœuds [temps, distance] croissants de [0,0] à [1,1] ; sans point exploitable : null
+  // (allure moyenne, annoncée comme telle). Aucune vitesse n'est inventée entre deux points : interpolation linéaire.
+  function profile(leg, km) {
+    if (!leg || leg.byTime === false || !Array.isArray(leg.pts) || !(km > 0)) return null;
+    const knots = [[0, 0]];
+    leg.pts.filter(p => p && finite(p.f) && finite(p.km)).map(p => [p.f, p.km / km]).sort((a, b) => a[0] - b[0]).forEach(([t, d]) => {
+      const last = knots[knots.length - 1];
+      if (t > last[0] && t < 1 && d >= last[1] && d < 1) knots.push([t, d]);
+    });
+    knots.push([1, 1]);
+    return knots.length > 2 ? knots : null;
+  }
+  const knotsOf = route => route.profile || [[0, 0], [1, 1]];
+  function segment(knots, x, axis) {
+    let i = 1;
+    while (i < knots.length - 1 && knots[i][axis] < x) i++;
+    return [knots[i - 1], knots[i]];
+  }
+  // Fraction de distance atteinte à la fraction de temps t, et réciproque.
+  function distanceAt(route, time) {
+    if (!route || !finite(time)) return null;
+    const t = clamp(time), [a, b] = segment(knotsOf(route), t, 0);
+    return a[1] + (b[1] - a[1]) * (b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0);
+  }
+  function timeAt(route, fraction) {
+    if (!route || !finite(fraction)) return null;
+    const d = clamp(fraction), [a, b] = segment(knotsOf(route), d, 1);
+    return a[0] + (b[0] - a[0]) * (b[1] > a[1] ? (d - a[1]) / (b[1] - a[1]) : 0);
+  }
+  // Vitesse moyenne PRÉVUE du tronçon contenant t (km/h) : jamais une mesure.
+  function speedAt(route, time, minutes) {
+    if (!route || !finite(time) || !finite(minutes) || minutes <= 0) return null;
+    const t = clamp(time), knots = knotsOf(route);
+    let i = 1;
+    while (i < knots.length - 1 && knots[i][0] <= t) i++;
+    const a = knots[i - 1], b = knots[i], hours = (b[0] - a[0]) * minutes / 60;
+    return hours > 0 ? (b[1] - a[1]) * route.km / hours : null;
+  }
+  // Durées PRÉVUES des trois secteurs de distance égale (minutes).
+  function sectors(route, minutes) {
+    if (!route || !finite(minutes) || minutes <= 0) return null;
+    const t = [0, timeAt(route, 1 / 3), timeAt(route, 2 / 3), 1];
+    return [0, 1, 2].map(i => (t[i + 1] - t[i]) * minutes);
+  }
+  // Position ESTIMÉE : départ prévu (ms) + durée prévue + profil OSRM. `now` est toujours fourni par l'appelant.
+  // Avant le départ : compte à rebours et cinq feux (un par minute sur les cinq dernières minutes), véhicule au départ.
+  function estimate(route, { dep, minutes, now } = {}) {
+    const unavailable = reason => ({ valid: false, reason, fraction: null, point: null });
+    if (!route) return unavailable('Tracé routier indisponible');
+    if (!finite(dep) || !finite(now)) return unavailable('Heure de départ prévue inconnue');
+    if (!finite(minutes) || minutes <= 0) return unavailable('Durée prévue inconnue');
+    const duration = minutes * 60000, elapsed = now - dep, time = clamp(elapsed / duration);
+    const phase = elapsed < 0 ? 'pre' : elapsed < duration ? 'run' : 'done';
+    const countdown = phase === 'pre' ? Math.ceil(-elapsed / 1000) : 0;
+    const pose = at(route, distanceAt(route, time));
+    return { valid: true, reason: 'POSITION ESTIMÉE', ...pose, phase, countdown, time,
+      lights: phase === 'pre' && countdown <= 300 ? 5 - Math.floor((countdown - 1) / 60) : 0,
+      pk: route.km * pose.fraction, speed: phase === 'run' ? speedAt(route, time, minutes) : 0,
+      elapsed: Math.max(0, Math.min(duration, elapsed)) / 60000, source: route.profile ? 'osrm' : 'uniform' };
   }
   function at(route, fraction) {
     if (!route || !finite(fraction)) return null;
@@ -66,12 +129,14 @@ const LiveRoute = (() => {
     const pose = at(route, hit.fraction);
     return { valid: true, reason: 'GPS LIVE', ...pose, ts: fix.ts, acc: fix.acc, fix: { ...fix }, gap: hit.gap };
   }
-  function metrics(route, fraction, { simulated = false, now = Date.now(), startedAt = null } = {}) {
+  // `time` (fraction de temps du profil prévu) : durées lues sur la chronologie simulée ou estimée, pas sur la distance.
+  function metrics(route, fraction, { simulated = false, now = Date.now(), startedAt = null, time = null } = {}) {
     if (!route || !finite(fraction)) return { percent: null, remaining: null, elapsed: null, remainingMin: null, sector: null };
-    const f = clamp(fraction);
+    const f = clamp(fraction), t = finite(time) ? clamp(time) : null;
     return { percent: Math.round(f * 100), remaining: route.km * (1 - f),
-      elapsed: simulated ? route.min == null ? null : route.min * f : finite(startedAt) && startedAt <= now ? (now - startedAt) / 60000 : null,
-      remainingMin: route.min == null ? null : route.min * (1 - f), sector: Math.min(3, Math.floor(f * 3) + 1) };
+      elapsed: t != null ? route.min == null ? null : route.min * t : simulated ? route.min == null ? null : route.min * f :
+        finite(startedAt) && startedAt <= now ? (now - startedAt) / 60000 : null,
+      remainingMin: route.min == null ? null : route.min * (1 - (t != null ? t : f)), sector: Math.min(3, Math.floor(f * 3) + 1) };
   }
   function forecasts(route, points) {
     if (!route) return [];
@@ -90,5 +155,5 @@ const LiveRoute = (() => {
       (p.routeLocated || p.position === 'Position documentée par itinéraire') && (p.snow || p.rain > 0 || p.visibility != null && p.visibility < 1000 || p.gust >= 40 || p.risk && p.risk.level >= 2))
       .sort((a, b) => a.fraction - b.fraction)[0] || null;
   }
-  return Object.freeze({ route, at, gps, metrics, forecasts, weather });
+  return Object.freeze({ route, at, gps, metrics, forecasts, weather, distanceAt, timeAt, speedAt, sectors, estimate });
 })();
