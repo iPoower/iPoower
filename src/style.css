@@ -509,6 +509,13 @@ html { scroll-behavior: smooth; }
   #viewSeg .seg.view { display: flex; width: 100%; max-width: 1080px; margin: 0 auto; }
   #viewSeg .seg.view button { flex: 1; min-width: 0; min-height: 44px; padding-inline: 4px; font-size: 13px; }
 }
+/* Sept onglets (Live, 03/12/2026) : sous 360 px, la barre va bord à bord (zones de sécurité iOS conservées)
+   pour garder chaque onglet ≥ 44 px de large, y compris sur iPhone SE (320 px). */
+@media (max-width: 360px) {
+  #viewSeg { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  #viewSeg .seg.view { border-inline: 0; border-radius: 0; }
+  #viewSeg .seg.view button { padding-inline: 1px; }
+}
 body:not(.vm):not(.vt):not(.va) #secCur,
 body:not(.vm):not(.vt):not(.va) #secChart,
 body:not(.vm):not(.vt):not(.va) #secDays,
