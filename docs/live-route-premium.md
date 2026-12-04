@@ -46,3 +46,11 @@ Les ETA sont des estimations proportionnelles à la durée de l'itinéraire, san
 La matrice distante complète sur le SHA exact reste nécessaire avant fusion. L'environnement local refuse le démarrage Chromium (`socket(): Operation not permitted`) ; cet échec d'environnement ne vaut pas validation navigateur. Aucun essai Safari/PWA sur iPhone physique n'a été effectué.
 
 Retour arrière : revert de la PR applicative ; aucune opération de restauration de données n'est nécessaire.
+
+### Corrections après test iPhone (04/12/2026)
+
+- Titre du circuit : longueur et phase réelle (« sur la grille », « relecture accélérée », « en course · position estimée », « arrivée estimée »). Plus jamais « en direct » avant le départ ; départ et destination ne sont plus répétés (ils restent dans l'en-tête du Live).
+- Étiquettes du circuit (Départ, Arrivée, S1–S3, repères km, points nommés) : placées hors du tracé, hors des encarts (feux, état, vitesse, chrono) et sans se recouvrir ; une étiquette sans place libre est omise plutôt que superposée.
+- Route allongée nord-sud sur téléphone : le circuit passe de 470 px jusqu'à 660 px de haut ; marges calculées sur les encarts mesurés ; échelle posée sous les encarts.
+- Pastille « TOI » sur fond opaque, retournée près d'un bord.
+- Test e2e81 : aucun chevauchement d'étiquettes à 320, 375, 414 et 1280 px, sur le trajet fictif et sur une route rectiligne fictive.
