@@ -104,7 +104,7 @@ function liveBcDetach() {
   Object.assign(s, { root: null, trip: null, car: null, scene: null, context: null, route: null, circuit: null, fallback: null, requested: false, loading: false,
     shift: 0, replay: null, prev: null, log: [], data: null, dataAt: 0, track: null, chart: null, speed: null, resize: null, width: 0 });
 }
-function liveBcReduced() { return !!(LIVE_BC.media && LIVE_BC.media.matches); }
+function liveBcReduced() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return !!(LIVE_BC.media && LIVE_BC.media.matches); } }
 
 // Monte de la voiture du trajet : lue dans le Garage (onglet Pneus), jamais choisie ici.
 function liveBcTyre(car) {
