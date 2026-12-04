@@ -31,6 +31,13 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.equal(await p.locator('#secLive .bx-lamp').count(),5);
      assert.match(await p.locator('#secLive .bx-lim').innerText(),/non disponible/i);assert.match(await p.locator('#secLive .bx-lim').getAttribute('aria-label'),/Limitation non disponible/);
      assert.equal(await p.locator('#secLive .bx-track .tk-sec').count(),3);
+     // Étiquettes du circuit : aucune ne recouvre une autre étiquette ni un encart (feux, état, vitesse, chrono) ; la pastille TOI mobile est à part.
+     const bxOverlaps=()=>p.evaluate(()=>{const box=document.querySelector('#secLive .bx-track'),o=box.getBoundingClientRect(),R=r=>({x:r.left-o.left,y:r.top-o.top,w:r.width,h:r.height,});
+      const hit=(a,b)=>a.x<b.x+b.w-.5&&b.x<a.x+a.w-.5&&a.y<b.y+b.h-.5&&b.y<a.y+a.h-.5;
+      const labels=[...box.querySelectorAll('svg text')].filter(t=>!t.closest('[data-bx=car]')).map(t=>({t:t.textContent,...R(t.getBoundingClientRect())}));
+      const panes=[...box.querySelectorAll('.bx-lights,.bx-lstate,.bx-spd,.bx-hud')].map(n=>({t:n.className,...R(n.getBoundingClientRect())}));
+      const bad=[];labels.forEach((a,i)=>{labels.slice(i+1).forEach(b=>{if(hit(a,b))bad.push(a.t+' × '+b.t);});panes.forEach(b=>{if(hit(a,b))bad.push(a.t+' × '+b.t);});});
+      return{bad,n:labels.length,h:box.clientHeight,title:document.querySelector('[data-bx=title]').textContent};});
      // Trajet fictif plus riche (Lieu A → Lieu B, coordonnées génériques) : heures entières pour la grille et la pluie.
      await p.evaluate(()=>{
       window.__lrSaved=__lrTrip;
@@ -53,6 +60,8 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.deepEqual(await p.evaluate(()=>LIVE_BC.data.grid.map(r=>r.shift).sort((a,b)=>a-b)),[0,1,2,3]);assert.equal(st.mine,'TOI');assert.equal(st.shift,0);assert(st.route);assert.equal(st.secs,3);
      assert.match(st.hud,/^T−00:(09|10):\d\d$/);assert.equal(st.ls,'SUR LA GRILLE');assert.match(st.radio,/^« .+ »$/);assert.match(st.iv,/^(\+|−|SEC|MOUILLÉ)/);
      assert(st.rc>=1);assert(st.chart>=1);assert(st.speed>=1);
+     // Titre du circuit : phase réelle, jamais « en direct » avant le départ ; départ et destination restent dans l'en-tête du Live.
+     {const t=await bxOverlaps();assert.match(t.title,/^Circuit du trajet · .+ km · sur la grille$/,t.title);assert.doesNotMatch(t.title,/en direct|Lieu A/,t.title);assert.deepEqual(t.bad,[],JSON.stringify(t));assert(t.n>=6,JSON.stringify(t));}
      assert.match(await p.locator('#secLive .bx-sb').first().innerText(),/PRÉVU/);
      assert.doesNotMatch(await p.locator('#secLive .bx-secs').innerText(),/\b\d\d:\d\d\b/,'durées de secteur jamais écrites comme une heure');
      // Une ligne de la grille teste un autre départ à l'écran : rien n'est enregistré.
@@ -68,6 +77,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert(!(await p.locator('#secLive [data-bx-act=reset]').isVisible()));
      // Relecture accélérée : feux à la seconde, puis secteurs, puis drapeau à damier, retour au temps réel.
      await p.locator('#secLive [data-bx-act=replay]').click();assert(await p.locator('#secLive [data-bx-act=replay]').isDisabled());
+     assert.match(await p.locator('[data-bx=title]').innerText(),/relecture accélérée$/i);
      await p.clock.runFor(3500);assert.equal(await p.locator('[data-bx=lstate]').innerText(),'FEUX');
      assert(Number(await p.locator('[data-bx=lights]').getAttribute('data-on'))>=1);
      await p.clock.runFor(4000);assert.match(await p.locator('[data-bx=lstate]').innerText(),/^S[123] EN COURS$/);
@@ -82,9 +92,20 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.match(await p.locator('#secLive [data-bx-act=replay]').getAttribute('title')||'',/Réduire les animations/);
      await p.emulateMedia({reducedMotion:'no-preference'});await p.clock.runFor(1100);
      for(const width of [320,375,414,1280]){
-      await p.setViewportSize({width,height:896});await p.clock.runFor(300);
+      await p.setViewportSize({width,height:896});await p.clock.runFor(1100);
       const o=await p.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,small:[...document.querySelectorAll('#secLive .bx button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<36).map(b=>b.textContent)}));
       assert(o.scroll<=o.width+1,JSON.stringify(o));assert.deepEqual(o.small,[],JSON.stringify(o));
+      const lb=await bxOverlaps();assert.deepEqual(lb.bad,[],width+' '+JSON.stringify(lb));
+     }
+     // Route presque rectiligne nord-sud (cas réel le plus courant, coordonnées fictives) : le circuit gagne de la hauteur sur téléphone
+     // au lieu de devenir un trait fin, et ses étiquettes restent lisibles à toutes les largeurs.
+     await p.evaluate(()=>{const g=[];for(let i=0;i<=60;i++){const u=i/60;g.push([48+.24*u,2+.012*Math.sin(u*7)]);}
+      __lrTrip={...__lrTrip,key:'live-bx-straight',l:{...__lrTrip.l,to:{lat:48.24,lon:2},g}};__lrRender();});
+     // Le circuit est redessiné au plus tard au battement suivant (1 s) si l'observateur de taille ne l'a pas signalé (WebKit et horloge simulée).
+     for(const width of [320,375,414,1280]){
+      await p.setViewportSize({width,height:896});await p.clock.runFor(1100);
+      const lb=await bxOverlaps();assert.deepEqual(lb.bad,[],width+' '+JSON.stringify(lb));assert(lb.n>=6,width+' '+JSON.stringify(lb));
+      if(width<560)assert(lb.h>520&&lb.h<=660,width+' hauteur '+lb.h+' '+await p.evaluate(()=>JSON.stringify([LIVE_BC.trip&&LIVE_BC.trip.key,LIVE_BC.circuit&&LIVE_BC.circuit.box,document.querySelector('#secLive .bx-track').style.height,LIVE_BC.route&&LIVE_BC.route.signature.slice(0,80)])));
      }
      await p.setViewportSize({width:dev==='iphone'?414:1280,height:896});await p.clock.runFor(300);
      await p.locator('#secLive .bx').screenshot({path:path.join(process.env.SP,'place-live-broadcast-'+BR.NAME+'-'+dev+'.png'),scale:'css',animations:'disabled'});

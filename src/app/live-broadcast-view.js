@@ -39,7 +39,7 @@ function liveBcHtml() {
     '<section class="bx-pan bx-tower" aria-label="Grille des départs"><div class="bx-ph"><h3>Grille des départs</h3><small data-bx="tower-sub">même lecture que « Meilleur départ »</small></div>' +
     '<div class="bx-thead" aria-hidden="true"><span>POS</span><span></span><span>DÉPART</span><span></span><span>ÉCART</span></div><div class="bx-list" data-bx="tower"></div></section>' +
     '<div class="bx-main">' +
-    '<section class="bx-pan" aria-label="Circuit du trajet"><div class="bx-ph"><h3 data-bx="title">Circuit du trajet · en direct</h3>' +
+    '<section class="bx-pan" aria-label="Circuit du trajet"><div class="bx-ph"><h3 data-bx="title">Circuit du trajet</h3>' +
     '<div class="bx-vsw" role="group" aria-label="Vue du trajet"><button type="button" data-bx-view="plan" aria-pressed="' + (LIVE_BC_VIEW === 'plan') + '">Plan</button>' +
     '<button type="button" data-bx-view="carte" aria-pressed="' + (LIVE_BC_VIEW === 'carte') + '">Carte</button></div></div>' +
     '<div class="bx-track" data-bx="track"><svg data-bx="tsvg" role="img" aria-label="Le trajet dessiné comme un circuit en trois secteurs colorés selon le niveau de risque, avec la position estimée"></svg>' +
@@ -182,12 +182,19 @@ function liveBcRefreshData(force) {
   liveBcRc();
   if (changed || force) liveBcDrawAll();
 }
-function liveBcTitle() {
-  const sc = LIVE_BC.scene, cut = x => { const t = String(x || '').trim(); return t.length > 24 ? t.slice(0, 23) + '…' : t; };
-  liveBcText('title', sc && sc.from && sc.to ? cut(sc.from) + ' → ' + cut(sc.to) + ' · en direct' : 'Circuit du trajet · en direct');
+// Titre du circuit : longueur et phase réelle (jamais « en direct » avant le départ). Départ et destination restent dans l'en-tête du Live.
+function liveBcPhaseWord(st) {
+  if (!st || !st.valid) return 'horaire inconnu';
+  if (LIVE_BC.replay) return 'relecture accélérée';
+  return st.ph === 'pre' ? 'sur la grille' : st.ph === 'run' ? 'en course · position estimée' : 'arrivée estimée';
+}
+function liveBcTitle(st) {
+  if (!LIVE_BC.data) return;
+  const r = LIVE_BC.route, km = r && Number.isFinite(r.km) ? ' · ' + f1(r.km) + ' km' : '';
+  liveBcText('title', 'Circuit du trajet' + km + ' · ' + liveBcPhaseWord(st || liveBcState()));
 }
 function liveBcDrawAll() {
-  liveBcTitle(); liveBcHeader(); liveBcTower(); liveBcTrack(); liveBcChart(); liveBcSpeed(); liveBcRain(); liveBcRadio(); liveBcMount(); liveBcTick(true);
+  liveBcHeader(); liveBcTower(); liveBcTrack(); liveBcChart(); liveBcSpeed(); liveBcRain(); liveBcRadio(); liveBcMount(); liveBcTick(true);
 }
 function liveBcHeader() {
   const s = LIVE_BC, d = s.data, r = d.risk, node = liveBcEl('trk');
@@ -214,50 +221,126 @@ function liveBcMount() {
   node.className = 'bx-mount' + (m.due ? ' xdue' : ''); liveBcHtmlSet(node, m.html);
 }
 // Circuit : tracé réel projeté à plat (nord en haut), mis à l'échelle de la boîte. Décor nul : rien d'inventé.
+// Placement des étiquettes du circuit : chaque texte essaie plusieurs positions et n'est posé que s'il ne recouvre
+// ni le tracé, ni un encart (feux, état, vitesse, chrono), ni une étiquette déjà posée ; sinon il est omis.
+function liveBcLabels(W, H, obstacles) {
+  const used = obstacles.slice(), hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const box = (x, y, w, h, anchor) => ({ x: anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x, y, w, h });
+  return {
+    used,
+    // cands : [x, y (ligne de base), ancre] ; px : taille de police ; char : largeur moyenne d'un caractère.
+    text(label, cls, cands, px, char) {
+      const w = label.length * px * char + 4, h = px + 4;
+      for (const [x, y, anchor] of cands) {
+        const b = box(x, y - px, w, h, anchor);
+        if (b.x < 2 || b.y < 2 || b.x + b.w > W - 2 || b.y + b.h > H - 2 || used.some(o => hit(b, o))) continue;
+        used.push(b);
+        return '<text' + (cls ? ' class="' + cls + '"' : '') + ' x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + anchor + '">' + esc(label) + '</text>';
+      }
+      return '';
+    },
+    rect(cands, w, h) {
+      for (const [x, y] of cands) { const b = { x, y, w, h }; if (b.x >= 2 && b.y >= 2 && b.x + w <= W - 2 && b.y + h <= H - 2 && !used.some(o => hit(b, o))) { used.push(b); return b; } }
+      return null;
+    }
+  };
+}
+// Encarts posés sur le circuit, en coordonnées du tracé (mesurés : leur taille dépend de l'écran et du texte).
+// Le chrono (bas) change de hauteur selon la phase : sa zone est réservée à sa hauteur la plus grande probable.
+function liveBcOverlays(box) {
+  const o = box.getBoundingClientRect(), phone = o.width < 560;
+  return [...box.querySelectorAll('.bx-lights,.bx-lstate,.bx-spd,.bx-hud')].map(n => [n, n.getBoundingClientRect()]).filter(([, r]) => r.width && r.height).map(([n, r]) => {
+    const h = n.classList.contains('bx-hud') ? Math.max(r.height, phone ? 104 : 92) : r.height;
+    return { x: r.left - o.left - 4, y: r.bottom - o.top - h - 4, w: Math.max(r.width, n.classList.contains('bx-hud') ? Math.min(o.width - 16, 330) : 0) + 8, h: h + 8, top: n.classList.contains('bx-hud') ? 0 : 1 };
+  });
+}
 function liveBcTrack() {
   const s = LIVE_BC, box = liveBcEl('track'), svg = liveBcEl('tsvg'); if (!box || !svg) return;
-  const W = box.clientWidth, H = box.clientHeight, c = s.circuit, d = s.data;
+  const c = s.circuit, d = s.data, W = box.clientWidth, phone = W < 560;
   s.track = null;
-  if (!W || !H) return;
+  if (!W) return;
+  // Téléphone : une route allongée nord-sud (aucun circuit fermé) gagne de la hauteur au lieu de devenir un trait fin.
+  // Marges tirées des encarts mesurés : haut = feux, état, vitesse (et l'échelle sur téléphone), bas = chrono.
+  const ov = liveBcOverlays(box), topBand = Math.max(40, ...ov.filter(r => r.top).map(r => r.y + r.h)), hudBand = Math.max(0, ...ov.filter(r => !r.top).map(r => r.h + 4));
+  const by = phone ? topBand + 22 : 0, myT = phone ? by + 34 : Math.max(100, topBand + 30), myB = Math.max(phone ? 0 : 92, hudBand + 30);
+  let want = '';
+  if (c && phone) {
+    const [x0, y0, x1, y1] = c.box, mx = Math.max(26, W * .05), need = myT + myB + (y1 - y0) * (W - 2 * mx) / Math.max(1, x1 - x0);
+    want = Math.round(Math.max(470, Math.min(660, need))) + 'px';
+  }
+  if (box.style.height !== want) box.style.height = want;
+  const H = box.clientHeight;
+  if (!H) return;
   if (!c) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">' + (s.loading ? 'Tracé du trajet en cours de chargement…' : 'Tracé routier indisponible · secteurs et prévisions restent lisibles') + '</text>'; return; }
-  const [x0, y0, x1, y1] = c.box, mx = Math.max(26, W * .05), myT = W < 560 ? 150 : 100, myB = W < 560 ? 100 : 92;
-  const sc = Math.min((W - 2 * mx) / Math.max(1, x1 - x0), (H - myT - myB) / Math.max(1, y1 - y0));
-  const ox = (W - (x1 - x0) * sc) / 2, oy = myT + (H - myT - myB - (y1 - y0) * sc) / 2;
+  const [x0, y0, x1, y1] = c.box, mx = Math.max(26, W * .05);
+  // Écran large : seuls les encarts que la route croise réellement réduisent la hauteur utile (deux passes suffisent).
+  const fit = (t, b) => { const k = Math.min((W - 2 * mx) / Math.max(1, x1 - x0), (H - t - b) / Math.max(1, y1 - y0)); return { k, l: (W - (x1 - x0) * k) / 2, t, b }; };
+  let F = fit(myT, myB);
+  if (!phone) for (let pass = 0; pass < 2; pass++) {
+    let t = 44, b = 30; const l = F.l - 24, r = W - F.l + 24;
+    for (const o of ov) if (o.x < r && o.x + o.w > l) { if (o.top) t = Math.max(t, o.y + o.h + 30); else b = Math.max(b, H - o.y + 26); }
+    F = fit(t, b);
+  }
+  const sc = F.k, ox = F.l, oy = F.t + (H - F.t - F.b - (y1 - y0) * sc) / 2;
   const X = p => ox + (p[0] - x0) * sc, Y = p => oy + (p[1] - y0) * sc;
   const path = pts => { const step = Math.max(1, Math.ceil(pts.length / 700)); let h = ''; for (let i = 0; i < pts.length; i += step) h += (h ? 'L' : 'M') + X(pts[i]).toFixed(1) + ',' + Y(pts[i]).toFixed(1); const z = pts[pts.length - 1]; return h + 'L' + X(z).toFixed(1) + ',' + Y(z).toFixed(1); };
   const at = f => { const p = LiveBroadcast.pointAt(c, f); return { x: X([p.x, p.y]), y: Y([p.x, p.y]) }; };
   const perp = (f, len) => { const a = at(Math.max(0, f - .004)), b = at(Math.min(1, f + .004)), l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: -(b.y - a.y) / l * len, y: (b.x - a.x) / l * len }; };
+  // Direction qui s'éloigne du tracé à une extrémité (pour poser « Départ » et « Arrivée » dans le prolongement).
+  const away = (f, g) => { const a = at(f), b = at(g), l = Math.hypot(a.x - b.x, a.y - b.y) || 1; return { x: (a.x - b.x) / l, y: (a.y - b.y) / l }; };
   const full = path(c.xy), color = l => Number.isInteger(l) ? ['var(--bx-g0)', 'var(--bx-g1)', 'var(--bx-g2)', 'var(--bx-g3)'][l] : '#5a5e69';
+  // Obstacles : encarts mesurés, échelle (téléphone : sous les feux), puis le tracé lui-même échantillonné tous les ~6 px.
+  const nice = [.5, 1, 2, 5, 10, 20, 50, 100].find(k => k * 1000 * sc >= 50) || 100, bl = nice * 1000 * sc, bx = phone ? 30 : W - 16 - bl, sy = phone ? by : H - 16;
+  // Mesure refaite après le changement de hauteur : le chrono est ancré en bas et a bougé avec.
+  const obstacles = liveBcOverlays(box).map(r => ({ x: r.x, y: r.y, w: r.w, h: r.h })).concat([{ x: bx - 24, y: sy - 21, w: bl + 30, h: 25 }]);
+  for (let i = 0, n = Math.max(2, Math.ceil(c.km * 1000 * sc / 6)); i <= n; i++) { const p = at(i / n); obstacles.push({ x: p.x - 4, y: p.y - 4, w: 8, h: 8 }); }
+  const L = liveBcLabels(W, H, obstacles);
+  // Position décalée de n depuis p, ancrée du côté opposé au tracé (le texte ne revient jamais sur la route).
+  const off = (p, n, px) => { const l = Math.hypot(n.x, n.y) || 1; return [p.x + n.x, p.y + n.y + px * .35, n.x > l * .3 ? 'start' : n.x < -l * .3 ? 'end' : 'middle']; };
   let h = '<defs><pattern id="bxChk" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#fff"/><rect width="4" height="4" fill="#111"/><rect x="4" y="4" width="4" height="4" fill="#111"/></pattern></defs>' +
     '<path class="tk-edge" d="' + full + '"/><path class="tk-base" data-bx="tkb" d="' + full + '"/>';
   d.sectors.forEach((x, i) => { h += '<path class="tk-sec" d="' + path(LiveBroadcast.slice(c, i / 3, (i + 1) / 3)) + '" style="stroke:' + color(x.level) + '"/>'; });
   h += '<path class="tk-prog" data-bx="tkp" d="' + full + '" style="stroke-dasharray:0 1e6"/>';
   [1 / 3, 2 / 3].forEach(f => { const p = at(f), n = perp(f, 11); h += '<line x1="' + (p.x + n.x).toFixed(1) + '" y1="' + (p.y + n.y).toFixed(1) + '" x2="' + (p.x - n.x).toFixed(1) + '" y2="' + (p.y - n.y).toFixed(1) + '" stroke="#fff" stroke-width="2"/>'; });
-  const km = c.km, step = km <= 15 ? 5 : km <= 60 ? 10 : km <= 150 ? 25 : 50;
-  for (let k = step; k < km - step * .3; k += step) { const f = k / km, p = at(f), n = perp(f, 13); h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="#fff"/><text class="xkm" x="' + (p.x - n.x).toFixed(1) + '" y="' + (p.y - n.y + 3).toFixed(1) + '" text-anchor="middle">' + k + ' km</text>'; }
-  [1 / 6, 1 / 2, 5 / 6].forEach((f, i) => { const p = at(f), n = perp(f, 24); h += '<text class="xsl" x="' + (p.x + n.x).toFixed(1) + '" y="' + (p.y + n.y + 5).toFixed(1) + '" text-anchor="middle">S' + (i + 1) + '</text>'; });
+  // Ordre de priorité : extrémités, drapeau, secteurs, points nommés, repères kilométriques.
+  const s0 = at(0), s1 = at(1), u0 = away(0, .03), u1 = away(1, .97);
+  const ends = (p, u, dist, px) => [off(p, { x: u.x * dist, y: u.y * dist }, px), [p.x + 12, p.y + 4, 'start'], [p.x - 12, p.y + 4, 'end'], [p.x, p.y + 22, 'middle'], [p.x, p.y - 14, 'middle'],
+    [p.x + 12, p.y + 20, 'start'], [p.x - 12, p.y + 20, 'end'], [p.x + 12, p.y - 10, 'start'], [p.x - 12, p.y - 10, 'end']];
+  h += '<circle cx="' + s0.x.toFixed(1) + '" cy="' + s0.y.toFixed(1) + '" r="4" fill="#fff"/>';
+  const flag = L.rect([[s1.x + u1.x * 16 - 9, s1.y + u1.y * 16 - 7], [s1.x + 8, s1.y - 22], [s1.x - 26, s1.y - 22], [s1.x + 8, s1.y + 6], [s1.x - 26, s1.y + 6]], 18, 14);
+  if (flag) h += '<rect x="' + flag.x.toFixed(1) + '" y="' + flag.y.toFixed(1) + '" width="18" height="14" fill="url(#bxChk)" stroke="#fff" stroke-width="1"/>';
+  const fx = flag ? { x: flag.x + 9, y: flag.y + 7 } : s1, uf = flag ? away(1, .97) : u1;
+  h += L.text('Arrivée · ' + f1(c.km) + ' km', '', ends(fx, uf, 22, 11.5).concat(ends(s1, u1, 22, 11.5)), 11.5, .56);
+  h += L.text('Départ', '', ends(s0, u0, 18, 11.5), 11.5, .56);
+  [1 / 6, 1 / 2, 5 / 6].forEach((f, i) => { const p = at(f), a = perp(f, 24), b = perp(f, 34);
+    const neg = n => ({ x: -n.x, y: -n.y });
+    h += L.text('S' + (i + 1), 'xsl', [off(p, a, 15), off(p, neg(a), 15), off(p, b, 15), off(p, neg(b), 15)], 15, .62); });
   // Points météo nommés du trajet (au plus trois, espacés) : mêmes points que les secteurs, jamais un lieu ajouté.
   const named = [];
-  (d.tower || []).filter(r => r.name && Number.isFinite(r.km) && r.km > km * .08 && r.km < km * .92)
-    .forEach(r => { if (named.length < 3 && named.every(n => Math.abs(n.km - r.km) > km * .18)) named.push(r); });
-  named.forEach(r => { const p = at(r.km / km), left = p.x > W - 140, name = r.name.length > 18 ? r.name.slice(0, 17) + '…' : r.name;
-    h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.5" fill="#fff"/><text x="' + (p.x + (left ? -10 : 10)).toFixed(1) + '" y="' + (p.y - 9).toFixed(1) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + esc(name) + '</text>'; });
-  const s0 = at(0), s1 = at(1), right = s1.x > W - 90;
-  h += '<circle cx="' + s0.x.toFixed(1) + '" cy="' + s0.y.toFixed(1) + '" r="4" fill="#fff"/><text x="' + (s0.x + (s0.x > W - 90 ? -10 : 10)).toFixed(1) + '" y="' + (s0.y + 20).toFixed(1) + '" text-anchor="' + (s0.x > W - 90 ? 'end' : 'start') + '">Départ</text>';
-  h += '<rect x="' + (s1.x - 9).toFixed(1) + '" y="' + (s1.y - 26).toFixed(1) + '" width="18" height="14" fill="url(#bxChk)" stroke="#fff" stroke-width="1"/><text x="' + s1.x.toFixed(1) + '" y="' + (s1.y + 24).toFixed(1) + '" text-anchor="' + (right ? 'end' : 'middle') + '">Arrivée · ' + f1(km) + ' km</text>';
-  // Téléphone : échelle sous les feux (le HUD occupe le bas) ; écran large : en bas à droite.
-  const nice = [.5, 1, 2, 5, 10, 20, 50, 100].find(k => k * 1000 * sc >= 50) || 100, bl = nice * 1000 * sc, bx = W < 560 ? 30 : W - 16 - bl, by = W < 560 ? 132 : H - 16;
-  h += '<path d="M' + bx.toFixed(1) + ',' + (by - 5) + 'V' + by + 'H' + (bx + bl).toFixed(1) + 'V' + (by - 5) + '" fill="none" stroke="#fff" stroke-width="1.5"/><text class="xkm" x="' + (bx + bl / 2).toFixed(1) + '" y="' + (by - 8) + '" text-anchor="middle">' + String(nice).replace('.', ',') + ' km</text><text class="xnn" x="' + (bx - 14).toFixed(1) + '" y="' + (by - 2) + '" text-anchor="middle">N↑</text>';
-  h += '<g data-bx="car" opacity="0"><circle r="11" fill="rgba(240,22,46,.25)"/><circle r="6" fill="#f0162e" stroke="#fff" stroke-width="2"/><text class="xcar" x="10" y="-10">TOI</text></g>';
+  (d.tower || []).filter(r => r.name && Number.isFinite(r.km) && r.km > c.km * .08 && r.km < c.km * .92)
+    .forEach(r => { if (named.length < 3 && named.every(n => Math.abs(n.km - r.km) > c.km * .18)) named.push(r); });
+  named.forEach(r => { const p = at(r.km / c.km), name = r.name.length > 18 ? r.name.slice(0, 17) + '…' : r.name;
+    const t = L.text(name, '', [[p.x + 10, p.y - 9, 'start'], [p.x - 10, p.y - 9, 'end'], [p.x + 10, p.y + 18, 'start'], [p.x - 10, p.y + 18, 'end']], 11.5, .56);
+    if (t) h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.5" fill="#fff"/>' + t; });
+  const km = c.km, step = km <= 15 ? 5 : km <= 60 ? 10 : km <= 150 ? 25 : 50;
+  for (let k = step; k < km - step * .3; k += step) { const f = k / km, p = at(f), a = perp(f, -12), b = perp(f, -22), lab = k + ' km', neg = n => ({ x: -n.x, y: -n.y });
+    h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="#fff"/>' + L.text(lab, 'xkm', [off(p, a, 11), off(p, neg(a), 11), off(p, b, 11), off(p, neg(b), 11)], 11, .62); }
+  h += '<path d="M' + bx.toFixed(1) + ',' + (sy - 5) + 'V' + sy + 'H' + (bx + bl).toFixed(1) + 'V' + (sy - 5) + '" fill="none" stroke="#fff" stroke-width="1.5"/><text class="xkm" x="' + (bx + bl / 2).toFixed(1) + '" y="' + (sy - 8) + '" text-anchor="middle">' + String(nice).replace('.', ',') + ' km</text><text class="xnn" x="' + (bx - 14).toFixed(1) + '" y="' + (sy - 2) + '" text-anchor="middle">N↑</text>';
+  // Voiture : pastille « TOI » sur fond opaque, dessinée en dernier, donc toujours lisible au-dessus des étiquettes.
+  h += '<g data-bx="car" opacity="0"><circle r="11" fill="rgba(240,22,46,.25)"/><circle r="6" fill="#f0162e" stroke="#fff" stroke-width="2"/><rect x="9" y="-22" width="30" height="16" rx="2" fill="#050507" stroke="#f0162e" stroke-width="1"/><text class="xcar" x="24" y="-10" text-anchor="middle">TOI</text></g>';
   svg.innerHTML = h;
-  const base = svg.querySelector('[data-bx=tkb]'), L = base && typeof base.getTotalLength === 'function' ? base.getTotalLength() : 0;
-  s.track = { base, L, prog: svg.querySelector('[data-bx=tkp]'), car: svg.querySelector('[data-bx=car]') };
+  const base = svg.querySelector('[data-bx=tkb]'), len = base && typeof base.getTotalLength === 'function' ? base.getTotalLength() : 0;
+  s.track = { base, L: len, prog: svg.querySelector('[data-bx=tkp]'), car: svg.querySelector('[data-bx=car]'), W, H };
 }
 function liveBcPlace(f) {
   const t = LIVE_BC.track; if (!t || !t.L) return;
   if (f == null) { t.car.setAttribute('opacity', '0'); t.prog.style.strokeDasharray = '0 ' + t.L; return; }
   const q = t.base.getPointAtLength(Math.max(0, Math.min(1, f)) * t.L);
   t.car.setAttribute('transform', 'translate(' + q.x.toFixed(1) + ',' + q.y.toFixed(1) + ')'); t.car.setAttribute('opacity', '1');
+  // Pastille « TOI » retournée près d'un bord : jamais coupée.
+  const flip = (q.x > t.W - 46 ? 'l' : 'r') + (q.y < 28 ? 'b' : 't');
+  if (t.flip !== flip) { t.flip = flip; const r = t.car.querySelector('rect'), x = t.car.querySelector('text'), dx = flip[0] === 'l' ? -39 : 9, dy = flip[1] === 'b' ? 6 : -22;
+    r.setAttribute('x', dx); r.setAttribute('y', dy); x.setAttribute('x', dx + 15); x.setAttribute('y', dy + 12); }
   t.prog.style.strokeDasharray = (f * t.L).toFixed(1) + ' ' + t.L;
 }
 function liveBcAxis(W, H, l, km) {
@@ -426,6 +509,7 @@ function liveBcTick(force) {
   }
   liveBcPlace(st.valid && s.route ? st.f : null);
   liveBcText('clk', liveBcHms(st.clock.now));
+  liveBcTitle(st);
   liveBcText('mode', s.replay ? 'REPLAY ACCÉLÉRÉ' : s.data.shift ? 'DÉPART TESTÉ' : 'ESTIMATION');
   const lstate = liveBcEl('lstate'), hud = s.root.querySelector('.bx-hud');
   let tag, big, line, col = '#fff', ls = 'SUR LA GRILLE', lc = '#fff';
@@ -461,6 +545,7 @@ function liveBcPulse() {
   const s = LIVE_BC; liveBcStop();
   if (!liveBcAllowed() || !s.data) return;
   if (Date.now() - s.dataAt > 60000) liveBcRefreshData();
+  liveBcRedraw(); // filet de sécurité si l'observateur de taille n'a pas signalé un changement de largeur
   liveBcTick();
   if (s.replay) s.raf = requestAnimationFrame(liveBcFrame);
   else s.timer = setTimeout(liveBcPulse, 1000 - Date.now() % 1000 + 5);
@@ -522,12 +607,14 @@ function liveBcAttach(trip, car, scene) {
         liveBcPulse();
       } else if (act === 'listen') liveBcSpeak(b);
     };
-    if (typeof ResizeObserver === 'function') { s.resize = new ResizeObserver(() => liveBcRedraw()); s.resize.observe(root); }
+    // Redessin à l'image suivante, hors du rappel : le circuit peut changer de hauteur (téléphone) et WebKit signalerait
+    // sinon une boucle « ResizeObserver loop completed with undelivered notifications ».
+    if (typeof ResizeObserver === 'function') { let queued = false; s.resize = new ResizeObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; liveBcRedraw(); }); }); s.resize.observe(root); }
     s.data = null; liveBcRefreshData(true); s.width = root.clientWidth;
     liveBcEnsureRoute();
   } else {
     s.trip = trip; s.car = car; s.scene = scene;
-    liveBcRefreshData(); liveBcMount(); liveBcTitle();
+    liveBcRefreshData(); liveBcMount(); if (s.data) liveBcTitle();
     liveBcEnsureRoute();
   }
   liveBcPulse();
