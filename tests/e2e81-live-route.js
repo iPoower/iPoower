@@ -24,6 +24,76 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      window.__lrRender=()=>{APP_CONTEXT.snapshot=Object.freeze({...APP_CONTEXT.snapshot,nextTrip:__lrTrip,activeTrip:__lrTrip&&__lrTrip.running?__lrTrip:null});renderLive();};
      __lrRender();
     });
+    await check(dev+' · retransmission (vue Plan) : circuit réel, feux, HUD, grille, secteurs, télémétrie, pluie, radio, direction de course',async()=>{
+     assert.equal(await p.locator('#secLive .bx').getAttribute('data-view'),'plan');
+     assert.equal(await p.locator('#secLive [data-bx-view=plan]').getAttribute('aria-pressed'),'true');
+     assert(!(await p.locator('#garageLiveRoute').isVisible()),'le cockpit Carte reste masqué en vue Plan');
+     assert.equal(await p.locator('#secLive .bx-lamp').count(),5);
+     assert.match(await p.locator('#secLive .bx-lim').innerText(),/non disponible/i);assert.match(await p.locator('#secLive .bx-lim').getAttribute('aria-label'),/Limitation non disponible/);
+     assert.equal(await p.locator('#secLive .bx-track .tk-sec').count(),3);
+     // Trajet fictif plus riche (Lieu A → Lieu B, coordonnées génériques) : heures entières pour la grille et la pluie.
+     await p.evaluate(()=>{
+      window.__lrSaved=__lrTrip;
+      const dep='2026-10-20T08:10',hours=Array.from({length:14},(_,k)=>'2026-10-20T'+String(4+k).padStart(2,'0')+':00');
+      const mk=(b)=>hours.map((t,k)=>({t,T:b+k*.6,Tr:b-1+k*.7,P:k>=6?1.4:0,vis:9000,gust:20,code:k>=6?61:3}));
+      const g=[];for(let i=0;i<=60;i++){const u=i/60;g.push([48+.18*u+.025*Math.sin(u*9),2+.22*u+.03*Math.sin(u*5+1)]);}
+      const seq=[[0,1.5,0],[.25,.6,8],[.5,-1.2,16],[.75,1.8,24],[1,2.6,32]].map(([f,b,km],j)=>{const hs=mk(b);M['bx'+j]={hs,mode:'live',days:[]};RAW['bx'+j]={t:Date.now()-6e4};return{hs,i:4,f,km,name:'Point '+(j+1),lat:48+.18*f,lon:2+.22*f,t:dep};});
+      __lrTrip={key:'live-bx-fixture',src:'local',from:'Lieu A',to:'Lieu B',dep,arr:addMin(dep,38),running:false,seq,
+       l:{routed:true,byTime:true,km:32,min:38,from:{lat:48,lon:2},to:{lat:48.18,lon:2.22},g,pts:[{f:.3,km:8},{f:.6,km:19},{f:.85,km:28}]}};
+      __lrRender();
+     });
+     await p.clock.runFor(1100);
+     const st=await p.evaluate(()=>({rows:LIVE_BC.data.grid.length,shift:LIVE_BC.data.shift,route:!!LIVE_BC.route,secs:document.querySelectorAll('#secLive .bx-sb').length,
+      tow:document.querySelectorAll('#secLive .bx-row').length,mine:document.querySelector('#secLive .bx-row[aria-pressed=true] .xtag').textContent,
+      hud:document.querySelector('[data-bx=hud-big]').textContent,ls:document.querySelector('[data-bx=lstate]').textContent,
+      radio:document.querySelector('[data-bx=radio]').textContent,iv:document.querySelector('[data-bx=iv]').textContent,rc:LIVE_BC.log.length,
+      chart:document.querySelectorAll('[data-bx=fig] svg path').length,speed:document.querySelectorAll('[data-bx=vfig] svg path').length}));
+     // 08:00 pour un départ à 08:10 : −1 h à −3 h sont passés et exclus (règle des créneaux de Trajet), 0 à +3 h restent.
+     assert.equal(st.rows,4,JSON.stringify(st));assert.equal(st.tow,4);
+     assert.deepEqual(await p.evaluate(()=>LIVE_BC.data.grid.map(r=>r.shift).sort((a,b)=>a-b)),[0,1,2,3]);assert.equal(st.mine,'TOI');assert.equal(st.shift,0);assert(st.route);assert.equal(st.secs,3);
+     assert.match(st.hud,/^T−00:(09|10):\d\d$/);assert.equal(st.ls,'SUR LA GRILLE');assert.match(st.radio,/^« .+ »$/);assert.match(st.iv,/^(\+|−|SEC|MOUILLÉ)/);
+     assert(st.rc>=1);assert(st.chart>=1);assert(st.speed>=1);
+     assert.match(await p.locator('#secLive .bx-sb').first().innerText(),/PRÉVU/);
+     assert.doesNotMatch(await p.locator('#secLive .bx-secs').innerText(),/\b\d\d:\d\d\b/,'durées de secteur jamais écrites comme une heure');
+     // Une ligne de la grille teste un autre départ à l'écran : rien n'est enregistré.
+     const before=await p.evaluate(()=>JSON.stringify([__lrTrip.dep,appDay().nextDestination]));
+     const pick=await p.locator('#secLive .bx-row[aria-pressed=false]').first().getAttribute('data-bx-shift');
+     await p.locator('#secLive .bx-row[data-bx-shift="'+pick+'"]').click();
+     assert.equal(await p.locator('#secLive .bx-row[data-bx-shift="'+pick+'"]').getAttribute('aria-pressed'),'true');
+     assert.equal(await p.locator('#secLive .bx-row[aria-pressed=true]').count(),1);
+     assert.match(await p.locator('[data-bx=dep-sub]').innerText(),/départ testé · non enregistré/);
+     assert(await p.locator('#secLive [data-bx-act=reset]').isVisible());
+     assert.equal(await p.evaluate(()=>JSON.stringify([__lrTrip.dep,appDay().nextDestination])),before);
+     await p.locator('#secLive [data-bx-act=reset]').click();assert.equal(await p.evaluate(()=>LIVE_BC.shift),0);
+     assert(!(await p.locator('#secLive [data-bx-act=reset]').isVisible()));
+     // Relecture accélérée : feux à la seconde, puis secteurs, puis drapeau à damier, retour au temps réel.
+     await p.locator('#secLive [data-bx-act=replay]').click();assert(await p.locator('#secLive [data-bx-act=replay]').isDisabled());
+     await p.clock.runFor(3500);assert.equal(await p.locator('[data-bx=lstate]').innerText(),'FEUX');
+     assert(Number(await p.locator('[data-bx=lights]').getAttribute('data-on'))>=1);
+     await p.clock.runFor(4000);assert.match(await p.locator('[data-bx=lstate]').innerText(),/^S[123] EN COURS$/);
+     await p.clock.runFor(52000);
+     const log=await p.evaluate(()=>LIVE_BC.log.map(m=>m.text).join(' | '));
+     assert.match(log,/Feux éteints/);assert.match(log,/Secteur 1 bouclé/);assert.match(log,/Drapeau à damier/);
+     assert.equal(await p.evaluate(()=>LIVE_BC.replay),null);assert(!(await p.locator('#secLive [data-bx-act=replay]').isDisabled()));
+     assert.equal(await p.locator('[data-bx=lstate]').innerText(),'SUR LA GRILLE');
+     // Mouvement réduit : pas de relecture animée, bouton grisé avec la raison.
+     await p.emulateMedia({reducedMotion:'reduce'});await p.clock.runFor(1100);
+     assert(await p.locator('#secLive [data-bx-act=replay]').isDisabled());
+     assert.match(await p.locator('#secLive [data-bx-act=replay]').getAttribute('title')||'',/Réduire les animations/);
+     await p.emulateMedia({reducedMotion:'no-preference'});await p.clock.runFor(1100);
+     for(const width of [320,375,414,1280]){
+      await p.setViewportSize({width,height:896});await p.clock.runFor(300);
+      const o=await p.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,small:[...document.querySelectorAll('#secLive .bx button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<36).map(b=>b.textContent)}));
+      assert(o.scroll<=o.width+1,JSON.stringify(o));assert.deepEqual(o.small,[],JSON.stringify(o));
+     }
+     await p.setViewportSize({width:dev==='iphone'?414:1280,height:896});await p.clock.runFor(300);
+     await p.locator('#secLive .bx').screenshot({path:path.join(process.env.SP,'place-live-broadcast-'+BR.NAME+'-'+dev+'.png'),scale:'css',animations:'disabled'});
+     // Les 50 s de relecture laissent tourner les cycles météo de l'app : la source fictive d'origine est reposée telle quelle.
+     await p.evaluate(()=>{__lrTrip=window.__lrSaved;M.liveRouteFixture={hs:__lrTrip.seq[0].hs,mode:'live',days:[]};RAW.liveRouteFixture={t:Date.now()};__lrRender();});
+    });
+    // Le cockpit cartographique historique vit dans la vue Carte (choix retenu pour la session).
+    await p.locator('#secLive [data-bx-view=carte]').click();
+    assert.equal(await p.locator('#secLive .bx').getAttribute('data-view'),'carte');
     await p.locator('#garageLiveRoute').scrollIntoViewIfNeeded();
     await p.waitForFunction(()=>!!GARAGE_LIVE.map&&!!GARAGE_LIVE.marker);
     await check(dev+' · onglet Live dédié après Trajet : carte Leaflet et même silhouette',async()=>{
@@ -210,6 +280,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      await p.evaluate(()=>{__lrTrip=null;__lrRender();});assert.equal(await p.locator('#garageLiveRoute').count(),0);
      const clean=await p.evaluate(()=>({map:GARAGE_LIVE.map,observer:GARAGE_LIVE.observer,timer:GARAGE_LIVE.timer,raf:GARAGE_LIVE.raf,trip:GARAGE_LIVE.trip}));
      assert.deepEqual(clean,{map:null,observer:null,timer:null,raf:null,trip:null});
+     assert.deepEqual(await p.evaluate(()=>({root:LIVE_BC.root,timer:LIVE_BC.timer,raf:LIVE_BC.raf,replay:LIVE_BC.replay,trip:LIVE_BC.trip})),{root:null,timer:null,raf:null,replay:null,trip:null});
      assert.match(await p.locator('#secLive .garage-empty').innerText(),/Aucun prochain trajet/);
      // Le Garage n'héberge plus le cockpit : un bouton y ouvre l'onglet Live.
      await p.evaluate(()=>{APP_CONTEXT.rendering=false;chooseView('garage');});assert.equal(await p.locator('.garage-car').count(),2);

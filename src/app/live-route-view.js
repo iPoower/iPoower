@@ -1,5 +1,6 @@
 // @include app/live-route-core.js
 // @include app/live-route-style.js
+// @include app/live-broadcast-view.js
 /* Adaptateur de lecture du contexte partagé. La carte ne pilote ni l'agenda,
  * ni la destination, ni le watch GPS, ni les requêtes Route Radar/DATEX. */
 const GARAGE_LIVE = { root: null, trip: null, car: null, context: null, route: null, fallback: null, requested: false,
@@ -255,29 +256,48 @@ function garageLiveCarIcon() {
   return L.divIcon({ className: 'lr-vehicle-icon', iconSize: [58,28], iconAnchor: [29,14],
     html: '<div class="lr-bearing">' + garageCarSvg(GARAGE_LIVE.car && GARAGE_LIVE.car.silhouette) + '</div>' });
 }
+// Tracé du Live (carte et retransmission) : itinéraire canonique, sinon tracé de secours du trajet de travail ; durée prévue =
+// durée OSRM, sinon arrivée − départ du trajet.
+function garageLiveRouteFor(trip, fallback) {
+  const route = trip ? LiveRoute.route(trip, fallback) : null;
+  if (route && route.min == null && trip.dep && trip.arr) {
+    const duration = (tsToDate(trip.arr) - tsToDate(trip.dep)) / 60000;
+    if (Number.isFinite(duration) && duration > 0) route.min = duration;
+  }
+  return route;
+}
+// Un seul appel tripGeo par trajet pour la vue Plan et la vue Carte (même cache historique) ; un échec permet de réessayer.
+const LIVE_GEO = { key: null, promise: null };
+function garageLiveGeo(t) {
+  if (LIVE_GEO.key !== t.key || !LIVE_GEO.promise) {
+    const key = t.key; LIVE_GEO.key = key;
+    LIVE_GEO.promise = Promise.resolve().then(() => tripGeo(t)).then(v => { if (!v && LIVE_GEO.key === key) LIVE_GEO.promise = null; return v; },
+      e => { if (LIVE_GEO.key === key) LIVE_GEO.promise = null; throw e; });
+  }
+  return LIVE_GEO.promise;
+}
+function garageLiveCanFetch(t) {
+  return !!(t && t.src === 'work' && t.td && !t.destinationPending && !t.originPending && !(t.l && t.l.originPending));
+}
 async function garageLiveEnsure() {
   const s = GARAGE_LIVE;
   if (!garageLiveAllowed() || !s.trip || s.loading) return;
   const token = s.generation, root = s.root, current = () => token === s.generation && root === s.root && garageLiveAllowed();
   s.loading = true;
   try {
-    let route = LiveRoute.route(s.trip, s.fallback);
-    if (!route && !s.requested && s.trip.src === 'work' && s.trip.td && !s.trip.destinationPending && !s.trip.originPending && !(s.trip.l && s.trip.l.originPending)) {
+    let route = garageLiveRouteFor(s.trip, s.fallback || LIVE_BC.fallback);
+    if (!route && !s.requested && garageLiveCanFetch(s.trip)) {
       s.requested = true;
       // Chemin cartographique historique : mêmes arrondis privés et même cache.
-      const fallback = await tripGeo(s.trip);
+      const fallback = await garageLiveGeo(s.trip);
       if (!current()) return;
-      s.fallback = fallback; route = LiveRoute.route(s.trip, fallback);
+      s.fallback = fallback; route = garageLiveRouteFor(s.trip, fallback);
     }
     if (!current()) return;
     if (!route) {
       garageLivePause(); garageLiveRemoveMap(); s.lastGood = null;
       garageLiveText('.lr-map-note', 'Tracé routier indisponible · la scène 2D reste consultable. Recentrer permet de réessayer.');
       s.route = null; garageLiveRefresh(); return;
-    }
-    if (route.min == null && s.trip.dep && s.trip.arr) {
-      const duration = (tsToDate(s.trip.arr) - tsToDate(s.trip.dep)) / 60000;
-      if (Number.isFinite(duration) && duration > 0) route.min = duration;
     }
     const signature = route.signature + '|' + isLight();
     if (s.signature !== signature) {
@@ -388,15 +408,16 @@ function garageLiveVisibility() {
     s.resumeAfter = Date.now() + 1; garageLivePause(); clearTimeout(s.timer); s.timer = null; garageLiveRefresh();
   } else { garageLiveEnsure(); garageLivePulse(); }
 }
-// ONGLET LIVE (03/12) : le cockpit a sa propre surface, après Trajet. Même contexte partagé que le Garage (trajet actif,
-// sinon prochain trajet ; voiture confirmée, sinon affichée) : aucune donnée, requête ni stockage nouveaux. Le DOM du
-// cockpit est conservé entre deux rendus (carte, zoom, curseur, focus) ; seul l'en-tête du trajet est réécrit.
+// ONGLET LIVE (03/12, retransmission 04/12) : surface propre, après Trajet. Même contexte partagé que le Garage (trajet actif,
+// sinon prochain trajet ; voiture confirmée, sinon affichée) : aucune donnée, requête ni stockage nouveaux. La retransmission
+// (vue Plan) et le cockpit cartographique (vue Carte) sont conservés entre deux rendus ; seul l'en-tête du trajet est réécrit.
 function renderLive() {
   const el = $('#secLive');
   if (!el) return;
   el.hidden = UI.view !== 'live';
-  if (el.hidden) { if (el.innerHTML) { garageLiveDetach(); el.innerHTML = ''; } return; }
-  if (LOCKED()) { garageLiveDetach(); el.innerHTML = '<div class="mod-h"><h2>🏎️ LIVE</h2></div><p class="sub">Déverrouille Race Control pour retrouver le Live.</p>'; return; }
+  const clear = () => { garageLiveDetach(); liveBcDetach(); };
+  if (el.hidden) { if (el.innerHTML) { clear(); el.innerHTML = ''; } return; }
+  if (LOCKED()) { clear(); el.innerHTML = '<div class="mod-h"><h2>🏎️ LIVE</h2></div><p class="sub">Déverrouille Race Control pour retrouver le Live.</p>'; return; }
   const trip = APP_CONTEXT.snapshot && (APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip);
   const active = appActiveCar(), cars = Garage.overview(S.cars, active && active.id, tyreStateOf), shown = appDisplayedCar();
   const car = cars.find(c => c.active) || (shown && cars.find(c => c.id === shown.id)) || null;
@@ -408,13 +429,16 @@ function renderLive() {
   const head = ready ? '<div class="live-route"><div><small>DÉPART</small><b>' + esc(scene.from) + '</b></div><span aria-hidden="true">→</span><div><small>DESTINATION</small><b>' + esc(scene.to) + '</b></div></div>' +
     '<p class="live-caption"><span class="num">' + esc(times) + '</span><span>' + esc(car ? car.name + (car.active ? ' · voiture active' : ' · affichée, non confirmée pour le trajet') : 'Voiture du trajet à choisir') + '</span></p>' :
     '<p class="garage-empty">Aucun prochain trajet connu : le Live s’active dès qu’un trajet est prévu (agenda, Trajet ou travail).</p>';
-  if (!el.querySelector('[data-live-part=head]')) el.innerHTML = LIVE_ROUTE_STYLE +
-    '<div class="mod-h"><h2>🏎️ LIVE</h2><span class="src est">TRAJET EN DIRECT · estimation, simulation ou GPS</span></div>' +
-    '<div data-live-part="head"></div><div data-live-part="cockpit"></div>';
-  const headNode = el.querySelector('[data-live-part=head]'), slot = el.querySelector('[data-live-part=cockpit]');
+  if (!el.querySelector('[data-live-part=head]')) el.innerHTML = LIVE_ROUTE_STYLE + LIVE_BC_STYLE +
+    '<div class="mod-h"><h2>🏎️ LIVE</h2><span class="src est">RETRANSMISSION · position estimée, simulation ou GPS</span></div>' +
+    '<div data-live-part="head"></div><div data-live-part="bc"></div>';
+  const headNode = el.querySelector('[data-live-part=head]'), bc = el.querySelector('[data-live-part=bc]');
   if (headNode._liveHTML !== head) { headNode.innerHTML = head; headNode._liveHTML = head; }
-  if (!ready) { if (slot.firstChild) { garageLiveDetach(); slot.innerHTML = ''; } return; }
+  if (!ready) { if (bc.firstChild) { clear(); bc.innerHTML = ''; } return; }
+  if (!bc.querySelector('.bx')) { clear(); bc.innerHTML = liveBcHtml(); }
+  const slot = bc.querySelector('[data-live-part=cockpit]');
   if (!slot.querySelector('#garageLiveRoute')) slot.innerHTML = garageLiveHtml();
+  liveBcAttach(trip, car, scene);
   garageLiveAttach(trip, car);
 }
 document.addEventListener('visibilitychange', garageLiveVisibility);
