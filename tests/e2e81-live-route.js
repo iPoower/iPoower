@@ -92,7 +92,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.match(await p.locator('#secLive [data-bx-act=replay]').getAttribute('title')||'',/Réduire les animations/);
      await p.emulateMedia({reducedMotion:'no-preference'});await p.clock.runFor(1100);
      for(const width of [320,375,414,1280]){
-      await p.setViewportSize({width,height:896});await p.clock.runFor(300);
+      await p.setViewportSize({width,height:896});await p.clock.runFor(1100);
       const o=await p.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth,small:[...document.querySelectorAll('#secLive .bx button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<36).map(b=>b.textContent)}));
       assert(o.scroll<=o.width+1,JSON.stringify(o));assert.deepEqual(o.small,[],JSON.stringify(o));
       const lb=await bxOverlaps();assert.deepEqual(lb.bad,[],width+' '+JSON.stringify(lb));
@@ -101,8 +101,9 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      // au lieu de devenir un trait fin, et ses étiquettes restent lisibles à toutes les largeurs.
      await p.evaluate(()=>{const g=[];for(let i=0;i<=60;i++){const u=i/60;g.push([48+.24*u,2+.012*Math.sin(u*7)]);}
       __lrTrip={...__lrTrip,key:'live-bx-straight',l:{...__lrTrip.l,to:{lat:48.24,lon:2},g}};__lrRender();});
+     // Le circuit est redessiné au plus tard au battement suivant (1 s) si l'observateur de taille ne l'a pas signalé (WebKit et horloge simulée).
      for(const width of [320,375,414,1280]){
-      await p.setViewportSize({width,height:896});await p.clock.runFor(300);
+      await p.setViewportSize({width,height:896});await p.clock.runFor(1100);
       const lb=await bxOverlaps();assert.deepEqual(lb.bad,[],width+' '+JSON.stringify(lb));assert(lb.n>=6,width+' '+JSON.stringify(lb));
       if(width<560)assert(lb.h>520&&lb.h<=660,width+' hauteur '+lb.h+' '+await p.evaluate(()=>JSON.stringify([LIVE_BC.trip&&LIVE_BC.trip.key,LIVE_BC.circuit&&LIVE_BC.circuit.box,document.querySelector('#secLive .bx-track').style.height,LIVE_BC.route&&LIVE_BC.route.signature.slice(0,80)])));
      }
