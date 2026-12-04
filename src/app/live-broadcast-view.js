@@ -607,7 +607,9 @@ function liveBcAttach(trip, car, scene) {
         liveBcPulse();
       } else if (act === 'listen') liveBcSpeak(b);
     };
-    if (typeof ResizeObserver === 'function') { s.resize = new ResizeObserver(() => liveBcRedraw()); s.resize.observe(root); }
+    // Redessin à l'image suivante, hors du rappel : le circuit peut changer de hauteur (téléphone) et WebKit signalerait
+    // sinon une boucle « ResizeObserver loop completed with undelivered notifications ».
+    if (typeof ResizeObserver === 'function') { let queued = false; s.resize = new ResizeObserver(() => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; liveBcRedraw(); }); }); s.resize.observe(root); }
     s.data = null; liveBcRefreshData(true); s.width = root.clientWidth;
     liveBcEnsureRoute();
   } else {
