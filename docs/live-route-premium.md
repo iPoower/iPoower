@@ -29,7 +29,7 @@ L'onglet s'ouvre sur une vue « retransmission de course » (habillage inspiré 
 - **Rejouer en accéléré** : six secondes avant le départ en temps réel, puis le trajet en ≈ 40 s, puis retour au temps réel. Désactivé si l'appareil demande de réduire les animations.
 - **Cycle de vie** : minuteur à la seconde seulement quand l'onglet Live est affiché, la page visible et l'app déverrouillée ; nettoyage complet en sortie d'onglet, verrouillage, changement de trajet ou expiration de session. Aucune requête (hors `tripGeo` existant pour le tracé du trajet de travail), aucun stockage.
 
-Vues 3D (Embarquée, Hélico, Ensemble) : livraison séparée.
+Vues 3D (Embarquée, Hélico, Ensemble) : voir ci-dessous.
 
 ### Corrections après test iPhone (04/12/2026)
 
@@ -38,6 +38,19 @@ Vues 3D (Embarquée, Hélico, Ensemble) : livraison séparée.
 - Route allongée nord-sud sur téléphone : le circuit passe de 470 px jusqu'à 660 px de haut ; marges calculées sur les encarts mesurés ; échelle posée sous les encarts.
 - Pastille « TOI » sur fond opaque, retournée près d'un bord.
 - Test e2e81 : aucun chevauchement d'étiquettes à 320, 375, 414 et 1280 px, sur le trajet fictif et sur une route rectiligne fictive.
+
+## Vues 3D : Embarquée, Hélico, Ensemble (04/12/2026)
+
+- **Sélecteur** : Embarquée · Hélico · Ensemble · Plan · Carte. **Plan reste la vue par défaut** : la 3D (three.js ≈ 650 ko, processeur graphique) ne se charge que si on la demande ; le choix est retenu pour la session (mémoire seulement). Sur téléphone, le sélecteur passe sur deux lignes (3 + 2 boutons de 44 px).
+- **Monde** : tracé et distances réels de l'itinéraire (même circuit que le plan, rééchantillonné tous les 10 m au moins), chaussée de 7 m, tirets médians, bas-côtés colorés par secteur (pire niveau météo du tiers, mêmes couleurs que le plan), bornes kilométriques, portique de départ dont les cinq feux suivent ceux du HUD, damier d'arrivée, voiture stylisée rouge sur la voie de droite. **Décor fictif** : arbres, villages (départ et arrivée), champs ; aucun relief. Le décor est tiré d'un générateur reproductible initialisé par le tracé : même trajet, même décor. La mention « tracé et distances réels ; arbres, villages et champs fictifs » est affichée sous la vue.
+- **Ciel et lumière** : hauteur du soleil calculée au point de départ pour l'heure affichée (heure murale de Paris convertie en UTC, formules NOAA simplifiées, ≈ 0,5°) ; nuit, crépuscule ou jour. **Pluie** : traits de pluie quand la pluie prévue à l'arrivée (lecture « Course contre la pluie ») a commencé ; brouillard de distance resserré.
+- **Caméras** : Embarquée (derrière le toit, cap lissé sur 60 m), Hélico (110 m derrière, 70 m de haut), Ensemble (vue plongeante calculée pour que tout le tracé tienne dans la zone libre entre les encarts). Glisser horizontalement fait tourner la caméra, double-clic pour revenir ; le défilement vertical de la page reste libre.
+- **Étiquettes** : Départ, S1–S3, Arrivée et TOI projetées à chaque image ; une étiquette qui toucherait un encart (feux, état, vitesse, chrono), une autre étiquette ou le bord est masquée.
+- **Gel GPS respecté** : aucun panneau ni limitation en 3D ; l'encart vitesse reste « non disponible » et affiche la vitesse prévue.
+- **Énergie** : rendu à la seconde sur la grille et à l'arrivée ; 30 images/s au plus pendant la course estimée, chaque image en relecture ou pendant un glisser ; aucune image en Plan ou Carte, page masquée ou coffre verrouillé ; « Réduire les animations » limite le rendu au battement d'une seconde. Pixels plafonnés à 2×. Sortie du Live : moteur, géométries et contexte WebGL libérés.
+- **Sécurité** : three.js r159 (`build/three.min.js`, licence MIT) auto-hébergé dans `vendor/three/`, octets identiques au paquet npm three@0.159.0 (intégrité du registre vérifiée), empreinte SRI vérifiée à la construction et au chargement, ajoutée à la CSP `script-src`. Aucun eval, aucune requête réseau du module 3D. Le Service Worker n'est pas modifié : la première ouverture d'une vue 3D demande le réseau, comme la carte MapLibre.
+- **Repli** : sans WebGL, fichier refusé (SRI) ou injoignable, contexte graphique perdu : message « Vue 3D indisponible ici (…) : plan 2D affiché », boutons 3D désactivés, plan 2D complet.
+- **Tests** : `test_live_route.js` (rééchantillonnage, position et cap, caméras et cadrage, décor reproductible hors route et hors villages, soleil, module pur) ; `e2e164-live-3d.js` PC/iPhone (aucun octet 3D avant la demande, trois vues réellement rendues, étiquettes hors encarts à 320/375/414/1280 px, rotation, arrêt en Plan, libération en sortie, CSP, fichier altéré refusé → repli 2D).
 
 ## État et durabilité
 
