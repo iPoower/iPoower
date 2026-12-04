@@ -109,4 +109,64 @@ test('la projection est une fonction pure sans accès navigateur, horloge active
   const code=fs.readFileSync(path.join(__dirname,'../src/app/live-route-core.js'),'utf8');
   assert.doesNotMatch(code,/\b(?:fetch|localStorage|sessionStorage|indexedDB|navigator|setInterval|setTimeout|requestAnimationFrame)\b/);
 });
+// RETRANSMISSION (04/12/2026) : lectures pures de l'onglet Live (circuit, secteurs, grille, pluie, radio, direction de course, feux).
+const bcx = {}; vm.createContext(bcx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/app/live-broadcast-core.js'), 'utf8') + ';this.api=LiveBroadcast;', bcx);
+const B = bcx.api, same = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), m);
+test('retransmission : circuit du tracé réel, nord en haut, points et tranches par distance', () => {
+  const c = B.circuit(route); assert(c); assert.equal(c.xy.length, route.pts.length); assert.equal(c.f[0], 0); assert.equal(c.f[c.f.length - 1], 1);
+  assert(c.xy[1][1] < c.xy[0][1], 'le nord est vers le haut (y décroît)'); assert(c.xy[2][0] > c.xy[1][0], "l'est est à droite");
+  const p0 = B.pointAt(c, 0), p1 = B.pointAt(c, 1), mid = B.pointAt(c, .5);
+  same([p0.x, p0.y], c.xy[0]); assert(Math.abs(p1.x - c.xy[2][0]) < 1e-6);
+  assert(mid.y < c.xy[0][1]); assert.equal(B.pointAt(c, NaN), null); assert.equal(B.circuit(null), null);
+  const part = B.slice(c, 0, 2 / 3); assert(part.length >= 3); same(part[0], c.xy[0]);
+});
+test('retransmission : secteurs = pire niveau réel du tiers, point le plus proche signalé, jamais inventé', () => {
+  const rows = [{ km: 1, level: 0, notes: [] }, { km: 4, level: 2, notes: ['Gel possible · estimation'], at: '07:10', road: -.4 }, { km: 4.5, level: 1, notes: ['Pluie'], road: 1 }];
+  const s = B.sectorLevels(rows, 9);
+  same(s.map(x => x.level), [0, 2, 1]); assert.equal(s[1].why, 'gel possible · estimation'); assert.equal(s[1].road, -.4);
+  assert.equal(s[0].why, 'conditions adaptées'); assert.equal(s[2].nearest, true); assert.equal(s[0].nearest, false);
+  const none = B.sectorLevels([], 9); assert(none.every(x => x.level === null && x.label === 'INDISPONIBLE'));
+  assert(B.sectorLevels(rows, null).every(x => x.level === null));
+});
+test('retransmission : grille classée par niveau, pluie puis décalage, ton départ marqué, rien d’indisponible', () => {
+  const g = B.grid({ options: [{ shift: -1, available: true, level: 0, rain: .4, dep: '2026-12-04T06:30' }, { shift: 0, available: true, level: 1, rain: 0, dep: '2026-12-04T07:30', cause: 'Gel' },
+    { shift: 1, available: true, level: 0, rain: 0, dep: '2026-12-04T08:30' }, { shift: 2, available: false }] });
+  same(g.map(r => r.shift), [1, -1, 0]); assert.equal(g[0].gap, 'POLE'); assert.equal(g[1].gap, '+0,4 mm'); assert.equal(g[2].gap, '+1 niv.');
+  assert.equal(g[2].mine, true); assert.equal(g[0].at, '08:30'); same(B.grid(null), []);
+});
+test('retransmission : course contre la pluie au point d’arrivée, à l’heure entière', () => {
+  const hs = ['06', '07', '08', '09', '10'].map((h, k) => ({ t: '2026-12-04T' + h + ':00', P: k >= 3 ? 1.2 : 0 }));
+  const seq = [{ i: 1, hs }, { i: 1, hs }];
+  const r = B.rainRace(seq, { dep: '2026-12-04T07:20', arr: '2026-12-04T08:05' });
+  assert(r.available); assert.equal(r.rainAt, '2026-12-04T09:00'); assert.equal(r.gapMin, 55); assert.equal(r.beats, true); assert.equal(r.already, false);
+  const late = B.rainRace(seq, { dep: '2026-12-04T08:30', arr: '2026-12-04T09:20' }); assert.equal(late.beats, false); assert.equal(late.gapMin, -20);
+  const dry = B.rainRace([{ i: 0, hs: hs.map(h => ({ ...h, P: 0 })) }], { dep: '2026-12-04T06:10', arr: '2026-12-04T06:40' }); assert.equal(dry.rainAt, null); assert.equal(dry.beats, true);
+  const wet = B.rainRace(seq, { dep: '2026-12-04T09:10', arr: '2026-12-04T09:40' }); assert.equal(wet.already, true); assert.equal(wet.beats, false);
+  assert.equal(B.rainRace([], { dep: '2026-12-04T07:00', arr: '2026-12-04T08:00' }).available, false);
+  assert.equal(B.rainRace(seq, { dep: 'x', arr: '2026-12-04T08:00' }).available, false);
+  assert.equal(B.rainRace([{ i: 1, hs: hs.map(h => ({ t: h.t })) }], { dep: '2026-12-04T07:00', arr: '2026-12-04T08:00' }).available, false);
+  const snow = B.rainRace([{ i: 1, hs: hs.map(h => ({ ...h, snow: 1 })) }], { dep: '2026-12-04T07:00', arr: '2026-12-04T08:00' }); assert.equal(snow.available, false);
+});
+test('retransmission : radio et direction de course composées des seules lectures existantes', () => {
+  const sectors = [{ index: 1, level: 0, why: 'conditions adaptées' }, { index: 2, level: 2, why: 'gel possible', at: '07:10' }, { index: 3, level: null, why: 'x', nearest: true }];
+  const t = B.radio({ sectors, best: '08:30', rain: { available: true, rainAt: '2026-12-04T09:00', beats: false }, tyre: { warn: 'Monte non confirmée.' } });
+  assert.match(t, /Secteur 2 vers 07:10 : gel possible/); assert.match(t, /décale à 08:30/); assert.match(t, /pluie annoncée à l’arrivée vers 09:00/); assert.match(t, /Monte non confirmée/);
+  assert.match(B.radio({ sectors: [] }), /on ne conclut rien/); assert.match(B.radio({ sectors: [{ index: 1, level: 0 }] }), /Tout est au vert/);
+  assert.match(B.radio({ sectors: [{ index: 3, level: 3, why: 'neige' }] }), /Drapeau rouge/);
+  const m = B.raceControl({ sectors, rain: { available: true, rainAt: '2026-12-04T09:00', beats: false }, ageMin: 75, tyre: { pit: 'pression à contrôler', pitLevel: 1 } });
+  same(m.map(x => x[0]), [2, 1, 2, 1]); assert.match(m[0][1], /^DOUBLE JAUNE · SECTEUR 2/); assert.match(m[2][1], /à actualiser/);
+  same(B.raceControl({ sectors: [{ index: 1, level: 0 }] }), [[0, 'Piste verte · aucun phénomène prévu sur le parcours']]);
+  same(B.raceControl({}), []);
+});
+test('retransmission : feux à la minute en temps réel, à la seconde en relecture, éteints ailleurs', () => {
+  same([301, 300, 241, 240, 61, 60, 1].map(s => B.lights('pre', s, false)), [0, 1, 1, 2, 4, 5, 5]);
+  same([6, 5, 4, 3, 2, 1].map(s => B.lights('pre', s, true)), [0, 1, 2, 3, 4, 5]);
+  assert.equal(B.lights('run', 0, false), 0); assert.equal(B.lights('pre', NaN, false), 0);
+});
+test('retransmission : module pur, sans réseau, stockage, horloge ni limitation de vitesse', () => {
+  const code = fs.readFileSync(path.join(__dirname, '../src/app/live-broadcast-core.js'), 'utf8');
+  assert.doesNotMatch(code, /\b(?:fetch|localStorage|sessionStorage|indexedDB|navigator|setInterval|setTimeout|requestAnimationFrame|Date\.now|new Date)\b/);
+  assert.doesNotMatch(code, /maxspeed|limitation en vigueur|R413/i);
+});
 console.log(n+'/'+n+' scénarios LIVE ROUTE validés');
