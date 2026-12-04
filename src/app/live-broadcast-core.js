@@ -9,8 +9,7 @@ const LiveBroadcast = (() => {
   const LABEL = ['RAS', 'VIGILANCE', 'PRUDENCE', 'DANGER'];
   const FLAG = ['PISTE VERTE', 'DRAPEAU JAUNE', 'DOUBLE JAUNE', 'DRAPEAU ROUGE'];
   const levelOf = x => finite(x) ? clamp(Math.floor(x), 0, 3) : null;
-  const hhmm = t => typeof t === 'string' && /T\d{2}:\d{2}/.test(t) ? t.slice(11, 16) : null;
-
+  
   // Tracé → plan local en mètres (projection équirectangulaire autour du centre), nord en haut. Fractions de distance
   // le long du tracé pour placer secteurs, kilomètres et voiture. Aucun lissage : la forme est celle de l'itinéraire.
   function circuit(route) {
@@ -56,22 +55,31 @@ const LiveBroadcast = (() => {
     }).map(s => ({ ...s, road: finite(s.road) ? s.road : null }));
   }
 
-  // Grille des départs : la MÊME lecture que « Meilleur départ » (F1Pure.departureOptions, heures entières, prévisions déjà
-  // reçues) classée comme une grille : niveau, puis pluie, puis décalage le plus court. Le départ prévu est marqué « TOI ».
-  function grid(opts) {
+  // Grille des départs : la MÊME lecture et la MÊME règle que « Meilleur départ » (F1Pure.departureOptions) : un autre horaire
+  // n'est la pole que s'il fait BAISSER le niveau du départ prévu ; à égalité, le départ prévu reste en tête (jamais de
+  // déplacement pour rien). Départs passés (plus de 5 min) et départs plus tardifs d'un aller agenda exclus, comme les
+  // créneaux de Trajet. Départ d'une option : heure du premier point, sinon départ prévu décalé (trajets sans heure par point).
+  function grid(opts, { dep = null, now = null, outbound = false } = {}) {
     if (!opts || !Array.isArray(opts.options)) return [];
-    const rows = opts.options.filter(o => o && o.available).map(o => ({ shift: o.shift, dep: o.dep, at: hhmm(o.dep), level: o.level, label: o.label,
-      cause: o.cause || null, rain: finite(o.rain) ? o.rain : 0, mine: o.shift === 0 }));
-    rows.sort((a, b) => a.level - b.level || a.rain - b.rain || Math.abs(a.shift) - Math.abs(b.shift) || a.shift - b.shift);
-    const pole = rows[0];
-    return rows.map((r, i) => ({ ...r, pos: i + 1, pole: i === 0,
+    const depMs = Date.parse(String(dep).slice(0, 16) + ':00Z'), nowMs = Date.parse(String(now).slice(0, 16) + ':00Z');
+    const at = o => typeof o.dep === 'string' && o.dep.length >= 16 ? o.dep.slice(0, 16) : finite(depMs) ? new Date(depMs + o.shift * 3600e3).toISOString().slice(0, 16) : null;
+    const rows = opts.options.filter(o => o && o.available).map(o => ({ shift: o.shift, dep: at(o), level: o.level, label: o.label,
+      cause: o.cause || null, rain: finite(o.rain) ? o.rain : 0, mine: o.shift === 0 }))
+      .filter(r => r.mine || !(outbound && r.shift > 0) && !(finite(nowMs) && r.dep && Date.parse(r.dep + ':00Z') < nowMs - 300e3));
+    const planned = rows.find(r => r.mine);
+    if (!planned) return [];
+    const order = (a, b) => a.level - b.level || Math.abs(a.shift) - Math.abs(b.shift) || a.rain - b.rain || a.shift - b.shift;
+    const pole = rows.filter(r => !r.mine && r.level < planned.level).sort(order)[0] || planned;
+    const list = [pole, ...rows.filter(r => r !== pole).sort(order)];
+    return list.map((r, i) => ({ ...r, at: r.dep ? r.dep.slice(11, 16) : null, pos: i + 1, pole: i === 0,
       gap: i === 0 ? 'POLE' : r.level > pole.level ? '+' + (r.level - pole.level) + ' niv.' : r.rain > pole.rain ? '+' + String(Math.round((r.rain - pole.rain) * 10) / 10).replace('.', ',') + ' mm' : '=' }));
   }
 
   // Course contre la pluie : première heure de pluie (≥ 0,2 mm/h, seuil unique) au point d'ARRIVÉE, lue dans sa série horaire
   // à partir de l'heure du départ, comparée à l'arrivée prévue. Heures entières : précision affichée à l'heure.
   function rainRace(seq, { dep, arr, horizonH = 8 } = {}) {
-    const q = Array.isArray(seq) && seq.length ? seq[seq.length - 1] : null;
+    // Point d'ARRIVÉE seulement (f = 1) : legSeq peut omettre des points, le dernier n'est alors pas l'arrivée.
+    const q = Array.isArray(seq) && seq.length && seq[seq.length - 1] && seq[seq.length - 1].f >= .999 ? seq[seq.length - 1] : null;
     const depMs = Date.parse(String(dep).slice(0, 16) + ':00Z'), arrMs = Date.parse(String(arr).slice(0, 16) + ':00Z');
     if (!q || !Array.isArray(q.hs) || !Number.isInteger(q.i) || !finite(depMs) || !finite(arrMs)) return { available: false };
     const rainOf = x => finite(x.Pl) ? x.Pl : finite(x.P) && !(finite(x.snow) && x.snow > 0.05) ? x.P : null;

@@ -6,11 +6,11 @@
  * OSRM. Aucune requête, aucun stockage, aucune donnée inventée. Un départ choisi dans la grille est un ESSAI d'affichage :
  * rien n'est enregistré. Gel GPS : aucune limitation de vitesse, la vitesse affichée est la moyenne PRÉVUE du tronçon. */
 const LIVE_BC = { root: null, trip: null, car: null, scene: null, context: null, route: null, circuit: null, fallback: null, requested: false,
-  loading: false, gen: 0, shift: 0, timer: null, raf: null, replay: null, prev: null, log: [], data: null, dataAt: 0, track: null,
+  loading: false, gen: 0, shift: 0, pending: false, timer: null, raf: null, replay: null, prev: null, log: [], data: null, dataAt: 0, track: null,
   chart: null, speed: null, resize: null, width: 0, lastDom: 0, media: null, speaking: false };
 // Vue Plan / Carte retenue pour la session (mémoire seulement, rien n'est stocké).
 let LIVE_BC_VIEW = 'plan';
-const LIVE_BC_FLAGS = [['var(--g0)'], ['var(--g1)'], ['var(--g1)', 'var(--g1)'], ['var(--g3)']];
+const LIVE_BC_FLAGS = [['var(--bx-g0)'], ['var(--bx-g1)'], ['var(--bx-g1)', 'var(--bx-g1)'], ['var(--bx-g3)']];
 const liveBcLv = l => Number.isInteger(l) && l >= 0 && l <= 3 ? 'l' + l : 'lx';
 const liveBcFlag = l => '<span class="bx-fl" aria-hidden="true">' + (LIVE_BC_FLAGS[l] || ['#5a5e69']).map(c => '<i style="--c:' + c + '"></i>').join('') + '</span>';
 const liveBcPad = n => String(n).padStart(2, '0');
@@ -39,13 +39,13 @@ function liveBcHtml() {
     '<section class="bx-pan bx-tower" aria-label="Grille des départs"><div class="bx-ph"><h3>Grille des départs</h3><small data-bx="tower-sub">même lecture que « Meilleur départ »</small></div>' +
     '<div class="bx-thead" aria-hidden="true"><span>POS</span><span></span><span>DÉPART</span><span></span><span>ÉCART</span></div><div class="bx-list" data-bx="tower"></div></section>' +
     '<div class="bx-main">' +
-    '<section class="bx-pan" aria-label="Circuit du trajet"><div class="bx-ph"><h3>Circuit du trajet · en direct</h3>' +
+    '<section class="bx-pan" aria-label="Circuit du trajet"><div class="bx-ph"><h3 data-bx="title">Circuit du trajet · en direct</h3>' +
     '<div class="bx-vsw" role="group" aria-label="Vue du trajet"><button type="button" data-bx-view="plan" aria-pressed="' + (LIVE_BC_VIEW === 'plan') + '">Plan</button>' +
     '<button type="button" data-bx-view="carte" aria-pressed="' + (LIVE_BC_VIEW === 'carte') + '">Carte</button></div></div>' +
     '<div class="bx-track" data-bx="track"><svg data-bx="tsvg" role="img" aria-label="Le trajet dessiné comme un circuit en trois secteurs colorés selon le niveau de risque, avec la position estimée"></svg>' +
     '<div class="bx-lights" role="img" aria-label="Feux de départ : 0 allumé sur 5" data-bx="lights">' + lamps + '</div>' +
     '<div class="bx-lstate" data-bx="lstate" role="status">SUR LA GRILLE</div>' +
-    '<div class="bx-spd"><div class="bx-lim" role="img" aria-label="Limitation non disponible : fonction de navigation gelée"><i>—</i><em>limitation non disponible</em></div>' +
+    '<div class="bx-spd"><div class="bx-lim" role="img" aria-label="Limitation non disponible : fonction de navigation gelée"><i>—</i><em>non disponible</em></div>' +
     '<div class="xv"><b data-bx="spd">0</b><span>km/h · vitesse prévue</span><small data-bx="pk">PK —</small></div></div>' +
     '<div class="bx-hud"><small data-bx="hud-tag"></small><b data-bx="hud-big">—</b><span data-bx="hud-line"></span></div></div>' +
     '<div class="bx-carte" data-live-part="cockpit"></div></section>' +
@@ -92,8 +92,8 @@ function liveBcStop() {
   s.raf = null;
 }
 function liveBcSilence() {
-  try { if (LIVE_BC.speaking && window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* lecture vocale absente */ }
-  LIVE_BC.speaking = false;
+  try { if ((LIVE_BC.speaking || LIVE_BC.pending) && window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* lecture vocale absente */ }
+  LIVE_BC.speaking = LIVE_BC.pending = false;
   const w = liveBcEl('wave'); if (w) w.classList.remove('xon');
 }
 function liveBcDetach() {
@@ -115,11 +115,11 @@ function liveBcTyre(car) {
   return notice ? { warn: notice.level >= 2 ? notice.text : null, pit: notice.text, pitLevel: notice.level } : {};
 }
 function liveBcMountHtml(car) {
-  if (!car) return { due: true, html: '<i class="bx-cmp" style="--c:var(--fg2)">?</i><div><b>Voiture à choisir</b><span><em>aucune voiture confirmée pour ce trajet</em></span><small>MONTE ACTIVE · LUE DANS LE GARAGE</small></div>' };
+  if (!car) return { due: true, html: '<i class="bx-cmp" style="--c:var(--bx-fg2)">?</i><div><b>Voiture à choisir</b><span><em>aucune voiture confirmée pour ce trajet</em></span><small>MONTE ACTIVE · LUE DANS LE GARAGE</small></div>' };
   const t = car.tyre, type = t ? String(t.type || '') : '';
-  const look = /hiver/i.test(type) ? ['var(--ice)', 'H'] : /4|saison/i.test(type) ? ['var(--g1)', '4S'] : /été|ete/i.test(type) ? ['var(--g2)', 'É'] : ['var(--fg2)', '?'];
+  const look = /hiver/i.test(type) ? ['var(--bx-ice)', 'H'] : /4|saison/i.test(type) ? ['var(--bx-g1)', '4S'] : /été|ete/i.test(type) ? ['var(--bx-g2)', 'É'] : ['var(--bx-fg2)', '?'];
   const name = esc(car.short || car.name);
-  if (!t) return { due: true, html: '<i class="bx-cmp" style="--c:var(--fg2)">?</i><div><b>' + name + '</b><span><em>monte non confirmée dans Pneus</em></span><small>MONTE ACTIVE · LUE DANS PNEUS</small></div>' };
+  if (!t) return { due: true, html: '<i class="bx-cmp" style="--c:var(--bx-fg2)">?</i><div><b>' + name + '</b><span><em>monte non confirmée dans Pneus</em></span><small>MONTE ACTIVE · LUE DANS PNEUS</small></div>' };
   const parts = [t.mount ? 'montés le ' + liveBcDate(t.mount) : 'date de montage inconnue',
     t.tread ? String(t.tread.mm).replace('.', ',') + ' mm' + (t.tread.estimated ? ' estimés' : '') : 'profondeur non mesurée',
     t.pressure && t.pressure.checked ? 'pression vue le ' + liveBcDate(t.pressure.checked) : 'pression non datée'];
@@ -131,10 +131,14 @@ function liveBcMountHtml(car) {
 function liveBcCompute() {
   const s = LIVE_BC, t = s.trip, route = s.route, seq = Array.isArray(t.seq) ? t.seq : [];
   const src = seq.length && typeof f1WeatherSources === 'function' ? f1WeatherSources(seq) : { known: false, ageMin: null };
-  const ageMin = src.known ? src.ageMin : null;
+  // Âge inconnu = non vérifiable : traité comme périmé (même prudence que « Meilleur départ »).
+  const ageMin = src.known ? src.ageMin : Infinity, fresh = ageMin <= 60;
+  const snap = APP_CONTEXT.snapshot || {}, active = !!(t.running || snap.activeTrip && snap.activeTrip.key === t.key);
   let opts = null;
   try { opts = seq.length ? F1Pure.departureOptions(seq, { ageMin, shifts: [-3, -2, -1, 1, 2, 3] }) : null; } catch (e) { opts = null; }
-  const grid = LiveBroadcast.grid(opts);
+  // Trajet en cours : aucun autre départ proposé (comme les créneaux de Trajet).
+  if (opts && active) opts = { ...opts, options: opts.options.filter(o => o && o.shift === 0) };
+  const grid = LiveBroadcast.grid(opts, { dep: t.dep, now: typeof liveNow === 'function' ? liveNow() : localTs(Date.now()), outbound: t.src === 'cal' && !!t.l && t.l.k !== 'ret' });
   if (!grid.some(r => r.shift === s.shift)) s.shift = 0;
   const shift = s.shift, seqAt = h => h ? F1Pure.shiftSeq(seq, h) : seq;
   const seqKm = seq.reduce((m, q) => q && Number.isFinite(q.km) ? Math.max(m, q.km) : m, 0);
@@ -144,16 +148,16 @@ function liveBcCompute() {
   const sectors = LiveBroadcast.sectorLevels(tower, km);
   const pole = grid[0] || null, mine = grid.find(r => r.shift === shift) || null;
   const roadOf = h => {
-    const x = seqAt(h); if (!x || !km || (ageMin != null && ageMin > 60)) return [];
+    const x = seqAt(h); if (!x || !km || !fresh) return [];
     return x.filter(q => q && q.hs && q.hs[q.i] && Number.isFinite(q.hs[q.i].Tr) && Number.isFinite(q.km)).map(q => [Math.max(0, Math.min(1, q.km / km)), q.hs[q.i].Tr]);
   };
   const other = pole && pole.shift !== shift ? pole.shift : shift !== 0 ? 0 : null;
   const dep = t.dep && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(t.dep) ? addMin(t.dep.slice(0, 16), shift * 60) : null;
   const minutes = route && route.min > 0 ? route.min : t.dep && t.arr ? (tsToDate(t.arr) - tsToDate(t.dep)) / 60000 : null;
   const arr = dep && Number.isFinite(minutes) && minutes > 0 ? addMin(dep, Math.round(minutes)) : null;
-  const rain = dep && arr ? LiveBroadcast.rainRace(seq, { dep, arr }) : { available: false };
+  const rain = !fresh ? { available: false, stale: true } : dep && arr ? LiveBroadcast.rainRace(seq, { dep, arr }) : { available: false };
   const tyre = liveBcTyre(s.car), risk = typeof tripRisk === 'function' ? tripRisk(t) : null;
-  return { ageMin, known: src.known, grid, shift, pole, mine, sectors, tower, km, dep, arr, minutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null, rain, tyre, risk,
+  return { ageMin, known: src.known, fresh, active, grid, shift, pole, mine, sectors, tower, km, dep, arr, minutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null, rain, tyre, risk,
     roadMe: roadOf(shift), roadOther: other == null ? [] : roadOf(other), other,
     radio: LiveBroadcast.radio({ sectors, best: pole && pole.shift !== shift ? pole.at : null, rain, tyre }),
     messages: LiveBroadcast.raceControl({ sectors, rain, tyre }) };
@@ -167,7 +171,7 @@ function liveBcRc() {
   const s = LIVE_BC, ol = liveBcEl('rc'); if (!ol) return;
   liveBcHtmlSet(ol, s.log.map(m => '<li>' + liveBcFlag(m.level) + '<span class="xt">' + esc(m.at) + '</span><span>' + esc(m.text) + '</span></li>').join(''));
   const d = s.data;
-  liveBcText('rc-sub', !d || !d.known ? 'prévisions du trajet indisponibles' : 'prévisions reçues il y a ' + (d.ageMin < 1 ? 'moins d’une minute' : Math.round(d.ageMin) + ' min') + (d.ageMin > 60 ? ' · à actualiser' : ''));
+  liveBcText('rc-sub', !d || !d.known ? 'âge des prévisions inconnu · lecture suspendue' : 'prévisions reçues il y a ' + (d.ageMin < 1 ? 'moins d’une minute' : Math.round(d.ageMin) + ' min') + (d.ageMin > 60 ? ' · à actualiser' : ''));
 }
 function liveBcRefreshData(force) {
   const s = LIVE_BC; if (!s.trip) return;
@@ -178,8 +182,12 @@ function liveBcRefreshData(force) {
   liveBcRc();
   if (changed || force) liveBcDrawAll();
 }
+function liveBcTitle() {
+  const sc = LIVE_BC.scene, cut = x => { const t = String(x || '').trim(); return t.length > 24 ? t.slice(0, 23) + '…' : t; };
+  liveBcText('title', sc && sc.from && sc.to ? cut(sc.from) + ' → ' + cut(sc.to) + ' · en direct' : 'Circuit du trajet · en direct');
+}
 function liveBcDrawAll() {
-  liveBcHeader(); liveBcTower(); liveBcTrack(); liveBcChart(); liveBcSpeed(); liveBcRain(); liveBcRadio(); liveBcMount(); liveBcTick(true);
+  liveBcTitle(); liveBcHeader(); liveBcTower(); liveBcTrack(); liveBcChart(); liveBcSpeed(); liveBcRain(); liveBcRadio(); liveBcMount(); liveBcTick(true);
 }
 function liveBcHeader() {
   const s = LIVE_BC, d = s.data, r = d.risk, node = liveBcEl('trk');
@@ -189,7 +197,7 @@ function liveBcHeader() {
 }
 function liveBcTower() {
   const s = LIVE_BC, d = s.data, list = liveBcEl('tower'); if (!list) return;
-  liveBcText('tower-sub', d.grid.length ? d.grid.length + ' départs · heures entières' : 'indisponible');
+  liveBcText('tower-sub', d.active ? 'trajet en cours · départ figé' : d.grid.length ? d.grid.length + ' départ' + (d.grid.length > 1 ? 's' : '') + ' · heures entières' : 'indisponible');
   liveBcHtmlSet(list, d.grid.length ? d.grid.map(r => '<button type="button" class="bx-row ' + liveBcLv(r.level) + '" data-bx-shift="' + r.shift + '" aria-pressed="' + (r.shift === d.shift) + '" aria-label="' +
     esc('Position ' + r.pos + ', départ ' + (r.at || '—') + ', ' + r.label + (r.mine ? ', ton départ prévu' : '') + (r.cause ? ', ' + r.cause : '')) + '">' +
     '<span class="xpos">' + r.pos + '</span><i class="xbar"></i><span class="xtm">' + esc(r.at || '—') + '</span><span class="xtag">' + (r.mine ? 'TOI' : '') + '</span>' +
@@ -219,7 +227,7 @@ function liveBcTrack() {
   const path = pts => { const step = Math.max(1, Math.ceil(pts.length / 700)); let h = ''; for (let i = 0; i < pts.length; i += step) h += (h ? 'L' : 'M') + X(pts[i]).toFixed(1) + ',' + Y(pts[i]).toFixed(1); const z = pts[pts.length - 1]; return h + 'L' + X(z).toFixed(1) + ',' + Y(z).toFixed(1); };
   const at = f => { const p = LiveBroadcast.pointAt(c, f); return { x: X([p.x, p.y]), y: Y([p.x, p.y]) }; };
   const perp = (f, len) => { const a = at(Math.max(0, f - .004)), b = at(Math.min(1, f + .004)), l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: -(b.y - a.y) / l * len, y: (b.x - a.x) / l * len }; };
-  const full = path(c.xy), color = l => Number.isInteger(l) ? ['var(--g0)', 'var(--g1)', 'var(--g2)', 'var(--g3)'][l] : '#5a5e69';
+  const full = path(c.xy), color = l => Number.isInteger(l) ? ['var(--bx-g0)', 'var(--bx-g1)', 'var(--bx-g2)', 'var(--bx-g3)'][l] : '#5a5e69';
   let h = '<defs><pattern id="bxChk" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#fff"/><rect width="4" height="4" fill="#111"/><rect x="4" y="4" width="4" height="4" fill="#111"/></pattern></defs>' +
     '<path class="tk-edge" d="' + full + '"/><path class="tk-base" data-bx="tkb" d="' + full + '"/>';
   d.sectors.forEach((x, i) => { h += '<path class="tk-sec" d="' + path(LiveBroadcast.slice(c, i / 3, (i + 1) / 3)) + '" style="stroke:' + color(x.level) + '"/>'; });
@@ -228,11 +236,17 @@ function liveBcTrack() {
   const km = c.km, step = km <= 15 ? 5 : km <= 60 ? 10 : km <= 150 ? 25 : 50;
   for (let k = step; k < km - step * .3; k += step) { const f = k / km, p = at(f), n = perp(f, 13); h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="2.6" fill="#fff"/><text class="xkm" x="' + (p.x - n.x).toFixed(1) + '" y="' + (p.y - n.y + 3).toFixed(1) + '" text-anchor="middle">' + k + ' km</text>'; }
   [1 / 6, 1 / 2, 5 / 6].forEach((f, i) => { const p = at(f), n = perp(f, 24); h += '<text class="xsl" x="' + (p.x + n.x).toFixed(1) + '" y="' + (p.y + n.y + 5).toFixed(1) + '" text-anchor="middle">S' + (i + 1) + '</text>'; });
+  // Points météo nommés du trajet (au plus trois, espacés) : mêmes points que les secteurs, jamais un lieu ajouté.
+  const named = [];
+  (d.tower || []).filter(r => r.name && Number.isFinite(r.km) && r.km > km * .08 && r.km < km * .92)
+    .forEach(r => { if (named.length < 3 && named.every(n => Math.abs(n.km - r.km) > km * .18)) named.push(r); });
+  named.forEach(r => { const p = at(r.km / km), left = p.x > W - 140, name = r.name.length > 18 ? r.name.slice(0, 17) + '…' : r.name;
+    h += '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="3.5" fill="#fff"/><text x="' + (p.x + (left ? -10 : 10)).toFixed(1) + '" y="' + (p.y - 9).toFixed(1) + '" text-anchor="' + (left ? 'end' : 'start') + '">' + esc(name) + '</text>'; });
   const s0 = at(0), s1 = at(1), right = s1.x > W - 90;
   h += '<circle cx="' + s0.x.toFixed(1) + '" cy="' + s0.y.toFixed(1) + '" r="4" fill="#fff"/><text x="' + (s0.x + (s0.x > W - 90 ? -10 : 10)).toFixed(1) + '" y="' + (s0.y + 20).toFixed(1) + '" text-anchor="' + (s0.x > W - 90 ? 'end' : 'start') + '">Départ</text>';
   h += '<rect x="' + (s1.x - 9).toFixed(1) + '" y="' + (s1.y - 26).toFixed(1) + '" width="18" height="14" fill="url(#bxChk)" stroke="#fff" stroke-width="1"/><text x="' + s1.x.toFixed(1) + '" y="' + (s1.y + 24).toFixed(1) + '" text-anchor="' + (right ? 'end' : 'middle') + '">Arrivée · ' + f1(km) + ' km</text>';
   // Téléphone : échelle sous les feux (le HUD occupe le bas) ; écran large : en bas à droite.
-  const nice = [.5, 1, 2, 5, 10, 20, 50, 100].find(k => k * 1000 * sc >= 50) || 100, bl = nice * 1000 * sc, bx = W < 560 ? 30 : W - 16 - bl, by = W < 560 ? 74 : H - 16;
+  const nice = [.5, 1, 2, 5, 10, 20, 50, 100].find(k => k * 1000 * sc >= 50) || 100, bl = nice * 1000 * sc, bx = W < 560 ? 30 : W - 16 - bl, by = W < 560 ? 132 : H - 16;
   h += '<path d="M' + bx.toFixed(1) + ',' + (by - 5) + 'V' + by + 'H' + (bx + bl).toFixed(1) + 'V' + (by - 5) + '" fill="none" stroke="#fff" stroke-width="1.5"/><text class="xkm" x="' + (bx + bl / 2).toFixed(1) + '" y="' + (by - 8) + '" text-anchor="middle">' + String(nice).replace('.', ',') + ' km</text><text class="xnn" x="' + (bx - 14).toFixed(1) + '" y="' + (by - 2) + '" text-anchor="middle">N↑</text>';
   h += '<g data-bx="car" opacity="0"><circle r="11" fill="rgba(240,22,46,.25)"/><circle r="6" fill="#f0162e" stroke="#fff" stroke-width="2"/><text class="xcar" x="10" y="-10">TOI</text></g>';
   svg.innerHTML = h;
@@ -256,25 +270,25 @@ function liveBcChart() {
   const W = fig.clientWidth, H = fig.clientHeight, me = d.roadMe, ot = d.roadOther; s.chart = null;
   const nameOf = h => h === d.shift ? (d.shift ? 'TON ESSAI ' : 'TON DÉPART ') : h === (d.pole && d.pole.shift) ? 'POLE ' : 'TON DÉPART ';
   const atOf = h => d.dep ? addMin(d.dep, (h - d.shift) * 60).slice(11, 16) : '—';
-  liveBcHtmlSet(liveBcEl('lg'), me.length ? '<span><i style="--c:#fff"></i>' + esc(nameOf(d.shift) + atOf(d.shift)) + '</span>' + (ot.length ? '<span style="color:var(--purple)"><i style="--c:var(--purple)"></i>' + esc(nameOf(d.other) + atOf(d.other)) + '</span>' : '') : '');
+  liveBcHtmlSet(liveBcEl('lg'), me.length ? '<span><i style="--c:#fff"></i>' + esc(nameOf(d.shift) + atOf(d.shift)) + '</span>' + (ot.length ? '<span style="color:var(--bx-purple)"><i style="--c:var(--bx-purple)"></i>' + esc(nameOf(d.other) + atOf(d.other)) + '</span>' : '') : '');
   if (!W || !H) return;
   if (!me.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">Chaussée estimée indisponible pour ce trajet</text>'; liveBcText('fig-note', 'Aucune température de chaussée lisible aux points du trajet (prévisions absentes ou trop anciennes) : aucune courbe inventée.'); return; }
   const vals = me.concat(ot).map(p => p[1]), lo = Math.min(-2, Math.floor(Math.min(...vals)) - 1), hi = Math.max(4, Math.ceil(Math.max(...vals)) + 1), l = { t: 16, r: 14, b: 26, l: 40 };
   const X = f => l.l + f * (W - l.l - l.r), Y = v => l.t + (hi - v) / (hi - lo) * (H - l.t - l.b), stepY = Math.max(1, Math.ceil((hi - lo) / 6));
   let h = '';
   for (let v = Math.ceil(lo / stepY) * stepY; v <= hi; v += stepY) h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" stroke="#272a33"/><text x="' + (l.l - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '°</text>';
-  h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(0).toFixed(1) + '" y2="' + Y(0).toFixed(1) + '" stroke="var(--ice)"/><text x="' + (l.l + 6) + '" y="' + (Y(0) - 6).toFixed(1) + '" style="fill:var(--ice)">0 °C · gel</text>';
+  h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(0).toFixed(1) + '" y2="' + Y(0).toFixed(1) + '" stroke="var(--bx-ice)"/><text x="' + (l.l + 6) + '" y="' + (Y(0) - 6).toFixed(1) + '" style="fill:var(--bx-ice)">0 °C · gel</text>';
   h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(2).toFixed(1) + '" y2="' + Y(2).toFixed(1) + '" stroke="#3a3d48" stroke-dasharray="3 4"/>';
   h += liveBcAxis(W, H, l, d.km);
   const line = (a, col) => a.length > 1 ? '<path d="M' + a.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('L') + '" fill="none" stroke="' + col + '" stroke-width="2.5"/>' : '';
   const dots = (a, col) => a.map(p => '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="3" fill="' + col + '"/>').join('');
-  h += line(ot, 'var(--purple)') + dots(ot, 'var(--purple)') + line(me, '#fff') + dots(me, '#fff');
+  h += line(ot, 'var(--bx-purple)') + dots(ot, 'var(--bx-purple)') + line(me, '#fff') + dots(me, '#fff');
   const k = me.reduce((m, p, i) => p[1] < me[m][1] ? i : m, 0), cold = me[k];
   const twin = ot.length ? ot.reduce((m, p) => !m || Math.abs(p[0] - cold[0]) < Math.abs(m[0] - cold[0]) ? p : m, null) : null;
   if (twin && Math.abs(twin[0] - cold[0]) < .02) {
     const rx = X(cold[0]) > W - 150;
-    h += '<line x1="' + X(cold[0]).toFixed(1) + '" x2="' + X(cold[0]).toFixed(1) + '" y1="' + Y(cold[1]).toFixed(1) + '" y2="' + Y(twin[1]).toFixed(1) + '" stroke="var(--g1)" stroke-width="1.5" stroke-dasharray="2 3"/>' +
-      '<text x="' + (X(cold[0]) + (rx ? -8 : 8)).toFixed(1) + '" text-anchor="' + (rx ? 'end' : 'start') + '" y="' + ((Y(cold[1]) + Y(twin[1])) / 2 + 4).toFixed(1) + '" style="fill:var(--g1)">écart ' + f1(Math.abs(twin[1] - cold[1])) + ' °C</text>';
+    h += '<line x1="' + X(cold[0]).toFixed(1) + '" x2="' + X(cold[0]).toFixed(1) + '" y1="' + Y(cold[1]).toFixed(1) + '" y2="' + Y(twin[1]).toFixed(1) + '" stroke="var(--bx-g1)" stroke-width="1.5" stroke-dasharray="2 3"/>' +
+      '<text x="' + (X(cold[0]) + (rx ? -8 : 8)).toFixed(1) + '" text-anchor="' + (rx ? 'end' : 'start') + '" y="' + ((Y(cold[1]) + Y(twin[1])) / 2 + 4).toFixed(1) + '" style="fill:var(--bx-g1)">écart ' + f1(Math.abs(twin[1] - cold[1])) + ' °C</text>';
   }
   h += '<line data-bx="cur" x1="0" x2="0" y1="' + l.t + '" y2="' + (H - l.b) + '" stroke="#f0162e" stroke-width="2" opacity="0"/>';
   svg.innerHTML = h; s.chart = { X, cur: svg.querySelector('[data-bx=cur]') };
@@ -291,7 +305,7 @@ function liveBcProfile() {
 function liveBcSpeed() {
   const s = LIVE_BC, fig = liveBcEl('vfig'), svg = fig && fig.querySelector('svg'); if (!svg) return;
   const W = fig.clientWidth, H = fig.clientHeight, P = liveBcProfile(); s.speed = null;
-  liveBcHtmlSet(liveBcEl('vlg'), P ? '<span><i style="--c:#fff"></i>' + (P.osrm ? 'VITESSE PRÉVUE PAR TRONÇON' : 'ALLURE MOYENNE (PROFIL ABSENT)') + '</span><span style="color:var(--fg2)">MOYENNE ' + Math.round(P.avg) + ' KM/H · ' + esc(liveBcDur(s.data.minutes)) + '</span>' : '');
+  liveBcHtmlSet(liveBcEl('vlg'), P ? '<span><i style="--c:#fff"></i>' + (P.osrm ? 'VITESSE PRÉVUE PAR TRONÇON' : 'ALLURE MOYENNE (PROFIL ABSENT)') + '</span><span style="color:var(--bx-fg2)">MOYENNE ' + Math.round(P.avg) + ' KM/H · ' + esc(liveBcDur(s.data.minutes)) + '</span>' : '');
   if (!W || !H) return;
   if (!P) { svg.innerHTML = '<text x="' + W / 2 + '" y="' + H / 2 + '" text-anchor="middle">Vitesse prévue indisponible (tracé ou durée absents)</text>'; return; }
   const top = Math.max(130, Math.ceil(Math.max(...P.segs.map(x => x[2])) / 10) * 10 + 10), l = { t: 18, r: 14, b: 26, l: 40 };
@@ -301,7 +315,7 @@ function liveBcSpeed() {
   let p = 'M' + X(0).toFixed(1) + ',' + Y(P.segs[0][2]).toFixed(1);
   P.segs.forEach((x, i) => { if (i) p += 'V' + Y(x[2]).toFixed(1); p += 'H' + X(x[1]).toFixed(1); });
   h += '<path d="' + p + '" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>';
-  h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(P.avg).toFixed(1) + '" y2="' + Y(P.avg).toFixed(1) + '" stroke="var(--fg2)" stroke-dasharray="4 4"/>';
+  h += '<line x1="' + l.l + '" x2="' + (W - l.r) + '" y1="' + Y(P.avg).toFixed(1) + '" y2="' + Y(P.avg).toFixed(1) + '" stroke="var(--bx-fg2)" stroke-dasharray="4 4"/>';
   h += liveBcAxis(W, H, l, s.route.km);
   h += '<line data-bx="vcur" x1="0" x2="0" y1="' + l.t + '" y2="' + (H - l.b) + '" stroke="#f0162e" stroke-width="2" opacity="0"/><circle data-bx="vdot" r="4.5" fill="#f0162e" stroke="#fff" stroke-width="1.5" opacity="0"/>';
   svg.innerHTML = h; s.speed = { X, Y, cur: svg.querySelector('[data-bx=vcur]'), dot: svg.querySelector('[data-bx=vdot]') };
@@ -318,15 +332,15 @@ function liveBcRain() {
   const s = LIVE_BC, d = s.data, r = d.rain, iv = liveBcEl('iv'), tl = liveBcEl('tl'), axis = liveBcEl('tla'); if (!iv) return;
   const dep = d.dep ? Date.parse(d.dep + ':00Z') : NaN, arr = d.arr ? Date.parse(d.arr + ':00Z') : NaN, hm = t => t ? t.slice(11, 16) : '—';
   if (!r.available) {
-    liveBcText('iv', '—'); iv.style.color = ''; liveBcText('iv-txt', 'Pluie à l’arrivée non lisible : prévisions horaires du point d’arrivée indisponibles. Aucun écart inventé.');
+    liveBcText('iv', '—'); iv.style.color = ''; liveBcText('iv-txt', r.stale ? 'Prévisions trop anciennes ou de date inconnue : pas de course contre la pluie tant qu’elles ne sont pas actualisées.' : 'Pluie à l’arrivée non lisible : prévisions horaires du point d’arrivée indisponibles. Aucun écart inventé.');
     liveBcHtmlSet(tl, ''); liveBcHtmlSet(axis, ''); tl.hidden = true; return;
   }
   tl.hidden = false;
-  if (!r.rainAt) { liveBcText('iv', 'SEC'); iv.style.color = 'var(--g0)'; liveBcText('iv-txt', 'Aucune pluie de 0,2 mm/h ou plus prévue à l’arrivée jusqu’à ' + hm(r.until) + ' (heure entière).'); }
-  else if (r.already) { liveBcText('iv', 'MOUILLÉ'); iv.style.color = 'var(--g3)'; liveBcText('iv-txt', 'Il pleut déjà à l’arrivée à l’heure du départ (0,2 mm/h ou plus) : chaussée mouillée en fin de parcours.'); }
+  if (!r.rainAt) { liveBcText('iv', 'SEC'); iv.style.color = 'var(--bx-g0)'; liveBcText('iv-txt', 'Aucune pluie de 0,2 mm/h ou plus prévue à l’arrivée jusqu’à ' + hm(r.until) + ' (heure entière).'); }
+  else if (r.already) { liveBcText('iv', 'MOUILLÉ'); iv.style.color = 'var(--bx-g3)'; liveBcText('iv-txt', 'Il pleut déjà à l’arrivée à l’heure du départ (0,2 mm/h ou plus) : chaussée mouillée en fin de parcours.'); }
   else {
     const g = Math.abs(r.gapMin), txt = (r.beats ? '+' : '−') + (g >= 60 ? Math.floor(g / 60) + ' h ' + liveBcPad(g % 60) : g + ' min');
-    liveBcText('iv', txt); iv.style.color = r.beats ? 'var(--g0)' : 'var(--g3)';
+    liveBcText('iv', txt); iv.style.color = r.beats ? 'var(--bx-g0)' : 'var(--bx-g3)';
     liveBcText('iv-txt', r.beats ? 'Tu arrives vers ' + hm(d.arr) + ', avant la pluie prévue vers ' + hm(r.rainAt) + ' à l’arrivée (précision à l’heure).' :
       'La pluie est prévue vers ' + hm(r.rainAt) + ' à l’arrivée : elle te rattrape avant ton arrivée vers ' + hm(d.arr) + '.');
   }
@@ -341,12 +355,12 @@ function liveBcSpeak(button) {
   const s = LIVE_BC, wave = liveBcEl('wave');
   try {
     const sy = window.speechSynthesis; if (!sy || typeof SpeechSynthesisUtterance !== 'function') throw new Error('absent');
-    if (s.speaking) { liveBcSilence(); button.textContent = 'Écouter la radio'; return; }
+    if (s.speaking || s.pending) { liveBcSilence(); button.textContent = 'Écouter la radio'; return; }
     const u = new SpeechSynthesisUtterance(s.data.radio); u.lang = 'fr-FR'; u.rate = 1.03;
     const fr = sy.getVoices().find(v => /^fr/i.test(v.lang)); if (fr) u.voice = fr;
-    u.onstart = () => { s.speaking = true; if (!liveBcReduced()) wave.classList.add('xon'); button.textContent = 'Couper'; };
-    u.onend = u.onerror = () => { s.speaking = false; wave.classList.remove('xon'); button.textContent = 'Écouter la radio'; };
-    sy.cancel(); sy.speak(u);
+    u.onstart = () => { s.pending = false; if (!liveBcAllowed()) { liveBcSilence(); return; } s.speaking = true; if (!liveBcReduced()) wave.classList.add('xon'); button.textContent = 'Couper'; };
+    u.onend = u.onerror = () => { s.speaking = s.pending = false; wave.classList.remove('xon'); button.textContent = 'Écouter la radio'; };
+    sy.cancel(); s.pending = true; button.textContent = 'Couper'; sy.speak(u);
   } catch (e) { button.textContent = 'Lecture vocale indisponible ici'; button.disabled = true; }
 }
 
@@ -369,7 +383,8 @@ function liveBcState() {
 function liveBcReplayStep(st) {
   const r = LIVE_BC.replay; if (!r || !st.valid) return;
   if (r.fastAt == null && st.ph !== 'pre') { r.fastAt = performance.now(); r.fastBase = st.now; r.speed = Math.max(1, st.minutes * 60 / 40); }
-  else if (r.fastAt != null && st.ph === 'done' && st.el > st.dur + 3000 * r.speed) liveBcEndReplay();
+  else if (r.fastAt != null && st.ph === 'done' && st.el > st.dur + 3000 * r.speed) { liveBcEndReplay(); return true; }
+  return false;
 }
 function liveBcEndReplay() {
   const s = LIVE_BC; s.replay = null; s.prev = null;
@@ -378,12 +393,13 @@ function liveBcEndReplay() {
 }
 function liveBcTransitions(a, c) {
   if (!a || !c.valid) return;
+  const tail = LIVE_BC.replay ? ' · relecture' : '';
   if (a.ph === 'pre' && c.ph === 'run') liveBcPush(0, 'Feux éteints · départ ' + liveBcHm(c.dep) + (LIVE_BC.replay ? ' · relecture accélérée' : ' · position estimée'));
   if (c.ph !== 'pre') {
     const from = a.ph === 'run' ? a.sector - 1 : a.ph === 'done' ? 3 : 0, to = c.ph === 'done' ? 3 : c.sector - 1, d = LIVE_BC.data;
-    for (let i = from; i < to; i++) { const x = d.sectors[i]; liveBcPush(x.level || 0, 'Secteur ' + (i + 1) + ' bouclé (estimé)' + (x.level ? ' · ' + LiveBroadcast.FLAG[x.level] + ', ' + x.why : x.level === 0 ? ' · piste verte' : '')); }
+    for (let i = from; i < to; i++) { const x = d.sectors[i]; liveBcPush(x.level || 0, 'Secteur ' + (i + 1) + ' bouclé (estimé)' + (x.level ? ' · ' + LiveBroadcast.FLAG[x.level] + ', ' + x.why : x.level === 0 ? ' · piste verte' : '') + tail); }
   }
-  if (a.ph === 'run' && c.ph === 'done') liveBcPush(0, 'Drapeau à damier · arrivée estimée ' + liveBcHm(c.dep + c.dur));
+  if (a.ph === 'run' && c.ph === 'done') liveBcPush(0, 'Drapeau à damier · arrivée estimée ' + liveBcHm(c.dep + c.dur) + tail);
 }
 function liveBcSectors(st) {
   const s = LIVE_BC, d = s.data, node = liveBcEl('secs'); if (!node) return;
@@ -401,7 +417,8 @@ function liveBcSectors(st) {
 }
 function liveBcTick(force) {
   const s = LIVE_BC; if (!s.root || !s.data) return;
-  const st = liveBcState(); liveBcReplayStep(st);
+  const st = liveBcState();
+  if (liveBcReplayStep(st)) return; // fin de relecture : le tick en temps réel a déjà été rendu
   const lightsOn = st.valid ? LiveBroadcast.lights(st.ph, st.countdown, !!s.replay) : 0, lamps = liveBcEl('lights');
   if (lamps && lamps.dataset.on !== String(lightsOn)) {
     lamps.dataset.on = String(lightsOn); lamps.setAttribute('aria-label', 'Feux de départ : ' + lightsOn + ' allumé' + (lightsOn > 1 ? 's' : '') + ' sur 5');
@@ -419,16 +436,17 @@ function liveBcTick(force) {
     line = liveBcDay(st.dep, st.now) + 'départ ' + liveBcHm(st.dep) + ' · arrivée prévue ' + liveBcHm(st.dep + st.dur);
     if (lightsOn) { ls = 'FEUX'; lc = '#f0162e'; }
   } else if (st.ph === 'run') {
-    tag = (s.replay ? 'REPLAY · ' : '') + 'POSITION ESTIMÉE · D’APRÈS L’HEURE DE DÉPART'; big = liveBcDur(st.el / 60000); col = 'var(--g0)';
+    tag = (s.replay ? 'REPLAY · ' : '') + 'POSITION ESTIMÉE · D’APRÈS L’HEURE DE DÉPART'; big = liveBcDur(st.el / 60000); col = 'var(--bx-g0)';
     line = 'reste ' + liveBcDur((st.dur - st.el) / 60000) + (s.route ? ' · ' + f1(s.route.km * (1 - st.f)) + ' km' : '') + ' · arrivée ' + liveBcHm(st.dep + st.dur);
-    ls = 'S' + st.sector + ' EN COURS'; lc = 'var(--g0)';
+    ls = 'S' + st.sector + ' EN COURS'; lc = 'var(--bx-g0)';
   } else { tag = head + liveBcHms(st.now); big = 'ARRIVÉ'; line = 'arrivée estimée ' + liveBcDay(st.dep + st.dur, st.now) + liveBcHm(st.dep + st.dur) + ' · temps prévu ' + liveBcDur(st.minutes); ls = 'ARRIVÉE'; }
   liveBcText('hud-tag', tag); liveBcText('hud-big', big); liveBcText('hud-line', line);
   if (hud && hud.style.getPropertyValue('--hc') !== col) hud.style.setProperty('--hc', col);
   liveBcText('lstate', ls); if (lstate && lstate.style.getPropertyValue('--st') !== lc) lstate.style.setProperty('--st', lc);
-  const kmh = st.valid && st.ph === 'run' && Number.isFinite(st.speed) ? st.speed : 0;
-  liveBcText('spd', String(Math.round(kmh)));
-  liveBcText('pk', s.route ? 'PK ' + f1(st.valid ? s.route.km * st.f : 0) + ' / ' + f1(s.route.km) + ' km' : 'PK — · tracé indisponible');
+  // Vitesse prévue du tronçon en route, 0 à l'arrêt (grille, arrivée) ; inconnue = « — », jamais un chiffre inventé.
+  const kmh = !st.valid ? null : st.ph !== 'run' ? 0 : s.route && Number.isFinite(st.speed) ? st.speed : null;
+  liveBcText('spd', kmh == null ? '—' : String(Math.round(kmh)));
+  liveBcText('pk', s.route ? 'PK ' + (st.valid ? f1(s.route.km * st.f) : '—') + ' / ' + f1(s.route.km) + ' km' : 'PK — · tracé indisponible');
   const go = s.root.querySelector('[data-bx-act=replay]');
   if (go) {
     const off = !!s.replay || !st.valid || liveBcReduced(); if (go.disabled !== off) go.disabled = off;
@@ -436,7 +454,7 @@ function liveBcTick(force) {
   }
   const t = performance.now(), changed = !s.prev || s.prev.ph !== st.ph || s.prev.sector !== st.sector;
   if (s.prev) liveBcTransitions(s.prev, st);
-  if (force === true || changed || t - s.lastDom > 250) { s.lastDom = t; liveBcSectors(st); liveBcCursor(st.valid && st.ph !== 'pre' ? st.f : null, kmh); }
+  if (force === true || changed || t - s.lastDom > 250) { s.lastDom = t; liveBcSectors(st); liveBcCursor(st.valid && st.ph !== 'pre' ? st.f : null, kmh || 0); }
   s.prev = st.valid ? { ph: st.ph, sector: st.sector, dep: st.dep, dur: st.dur, valid: true } : null;
 }
 function liveBcPulse() {
@@ -471,7 +489,7 @@ async function liveBcEnsureRoute() {
   if (!route && !s.requested && garageLiveCanFetch(s.trip)) {
     s.requested = true; s.loading = true; const token = s.gen;
     liveBcTrack();
-    try { const fallback = await tripGeo(s.trip); if (token !== s.gen) return; s.fallback = fallback; route = garageLiveRouteFor(s.trip, fallback); }
+    try { const fallback = await garageLiveGeo(s.trip); if (token !== s.gen) return; s.fallback = fallback; route = garageLiveRouteFor(s.trip, fallback); }
     catch (e) { route = null; } finally { if (token === s.gen) s.loading = false; }
     if (token !== s.gen) return;
   }
@@ -509,7 +527,7 @@ function liveBcAttach(trip, car, scene) {
     liveBcEnsureRoute();
   } else {
     s.trip = trip; s.car = car; s.scene = scene;
-    liveBcRefreshData(); liveBcMount();
+    liveBcRefreshData(); liveBcMount(); liveBcTitle();
     liveBcEnsureRoute();
   }
   liveBcPulse();

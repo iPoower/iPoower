@@ -14,6 +14,23 @@ Depuis le 03/12/2026, le cockpit cartographique TRAJET EN DIRECT a son propre on
 - Prévisions ponctuelles de Route Radar : les points géolocalisés gardent leurs coordonnées météo et sont reprojetés sur le tracé affiché pour estimer la distance. L'écart au tracé est indiqué au-delà de 60 m ; un point distant de plus de 1 km ou une projection ambiguë restent exclus du cockpit. Les points non comparables restent dans les prévisions historiques du Garage. Aucune fraction d'une route restante n'est réutilisée sur une route complète. Pluie, visibilité, neige, rafales et vigilance sont nommées comme des prévisions ; réception et cache restent visibles.
 - Road Intelligence : lecture des événements vérifiés déjà disponibles, uniquement pour le trajet et le fix courants, avec source et date. Pas d'activation de fournisseur ni de nouvelle requête DATEX. Une absence d'événement ne devient jamais une affirmation de circulation fluide.
 
+## Retransmission (vue Plan, 04/12/2026)
+
+L'onglet s'ouvre sur une vue « retransmission de course » (habillage inspiré d'une course automobile, sans logo, police ni habillage officiel de la F1). Le cockpit cartographique ci-dessous reste disponible tel quel dans la vue **Carte** (bouton Plan / Carte, choix retenu en mémoire pour la session). Lectures pures dans `live-broadcast-core.js`, vue dans `live-broadcast-view.js`, styles confinés à `.bx` dans `live-broadcast-style.js`.
+
+- **Circuit** : tracé OSRM du trajet projeté à plat (nord en haut), trois secteurs de distance égale colorés par niveau, repères kilométriques, points météo nommés du trajet, départ, drapeau à damier, échelle. Aucun décor inventé.
+- **Feux, HUD, état** : compte à rebours depuis le départ prévu (heure murale de Paris), un feu par minute sur les cinq dernières minutes ; en route, temps écoulé, reste, point kilométrique et vitesse **prévue** du tronçon. Toujours une estimation d'après l'heure, jamais une position GPS.
+- **Limitation** : panneau grisé « limitation non disponible ». Aucune limitation de vitesse n'est affichée tant que le gel GPS (docs/GPS_ASSEZ_BON.md) n'est pas levé.
+- **Grille des départs** : même lecture que « Meilleur départ » (`F1Pure.departureOptions`, heures entières de −3 h à +3 h, prévisions déjà reçues, indisponible au-delà de 60 min d'âge), classée par niveau puis pluie puis décalage. Toucher une ligne **teste** ce départ à l'écran (secteurs, chaussée, pluie, radio, HUD) ; rien n'est enregistré, « Revenir à mon départ » rétablit l'horaire prévu.
+- **Secteurs** : pire niveau des points météo réels du tiers (`F1Pure.routeTower`), point le plus proche signalé quand un tiers n'en a pas ; durée prévue au format chronométrage (14′36″), jamais une heure.
+- **Télémétrie** : chaussée estimée (`Tr`) aux points météo, départ affiché contre la pole ; vitesse moyenne prévue par tronçon (profil OSRM) et moyenne du trajet.
+- **Course contre la pluie** : première heure à 0,2 mm/h ou plus au point d'arrivée (série horaire déjà reçue), comparée à l'arrivée prévue ; précision à l'heure.
+- **Radio** et **direction de course** : phrases composées des seules lectures ci-dessus et de la monte lue dans le Garage ; lecture vocale sur demande (synthèse du navigateur). Messages de transition (feux éteints, secteur bouclé, drapeau à damier), neuf au plus, sans répétition en boucle.
+- **Rejouer en accéléré** : six secondes avant le départ en temps réel, puis le trajet en ≈ 40 s, puis retour au temps réel. Désactivé si l'appareil demande de réduire les animations.
+- **Cycle de vie** : minuteur à la seconde seulement quand l'onglet Live est affiché, la page visible et l'app déverrouillée ; nettoyage complet en sortie d'onglet, verrouillage, changement de trajet ou expiration de session. Aucune requête (hors `tripGeo` existant pour le tracé du trajet de travail), aucun stockage.
+
+Vues 3D (Embarquée, Hélico, Ensemble) : livraison séparée.
+
 ## État et durabilité
 
 La carte, le curseur et la lecture vivent en mémoire. Aucune clé, migration, sauvegarde, autorisation, dépendance, règle de déploiement ou Service Worker supplémentaire. Le trajet domicile-travail réutilise `tripGeo` et son cache cartographique historique `twrc.croute`, avec les mêmes arrondis privés ; le nouveau cockpit ne crée pas de format persistant.

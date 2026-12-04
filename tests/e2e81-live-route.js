@@ -29,7 +29,7 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
      assert.equal(await p.locator('#secLive [data-bx-view=plan]').getAttribute('aria-pressed'),'true');
      assert(!(await p.locator('#garageLiveRoute').isVisible()),'le cockpit Carte reste masqué en vue Plan');
      assert.equal(await p.locator('#secLive .bx-lamp').count(),5);
-     assert.match(await p.locator('#secLive .bx-lim').innerText(),/limitation non disponible/i);
+     assert.match(await p.locator('#secLive .bx-lim').innerText(),/non disponible/i);assert.match(await p.locator('#secLive .bx-lim').getAttribute('aria-label'),/Limitation non disponible/);
      assert.equal(await p.locator('#secLive .bx-track .tk-sec').count(),3);
      // Trajet fictif plus riche (Lieu A → Lieu B, coordonnées génériques) : heures entières pour la grille et la pluie.
      await p.evaluate(()=>{
@@ -48,7 +48,9 @@ let n=0, stage=''; const check=async(label,fn)=>{stage=label;await fn();n++;cons
       hud:document.querySelector('[data-bx=hud-big]').textContent,ls:document.querySelector('[data-bx=lstate]').textContent,
       radio:document.querySelector('[data-bx=radio]').textContent,iv:document.querySelector('[data-bx=iv]').textContent,rc:LIVE_BC.log.length,
       chart:document.querySelectorAll('[data-bx=fig] svg path').length,speed:document.querySelectorAll('[data-bx=vfig] svg path').length}));
-     assert.equal(st.rows,7,JSON.stringify(st));assert.equal(st.tow,7);assert.equal(st.mine,'TOI');assert.equal(st.shift,0);assert(st.route);assert.equal(st.secs,3);
+     // 08:00 pour un départ à 08:10 : −1 h à −3 h sont passés et exclus (règle des créneaux de Trajet), 0 à +3 h restent.
+     assert.equal(st.rows,4,JSON.stringify(st));assert.equal(st.tow,4);
+     assert.deepEqual(await p.evaluate(()=>LIVE_BC.data.grid.map(r=>r.shift).sort((a,b)=>a-b)),[0,1,2,3]);assert.equal(st.mine,'TOI');assert.equal(st.shift,0);assert(st.route);assert.equal(st.secs,3);
      assert.match(st.hud,/^T−00:(09|10):\d\d$/);assert.equal(st.ls,'SUR LA GRILLE');assert.match(st.radio,/^« .+ »$/);assert.match(st.iv,/^(\+|−|SEC|MOUILLÉ)/);
      assert(st.rc>=1);assert(st.chart>=1);assert(st.speed>=1);
      assert.match(await p.locator('#secLive .bx-sb').first().innerText(),/PRÉVU/);

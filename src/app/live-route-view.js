@@ -266,6 +266,16 @@ function garageLiveRouteFor(trip, fallback) {
   }
   return route;
 }
+// Un seul appel tripGeo par trajet pour la vue Plan et la vue Carte (même cache historique) ; un échec permet de réessayer.
+const LIVE_GEO = { key: null, promise: null };
+function garageLiveGeo(t) {
+  if (LIVE_GEO.key !== t.key || !LIVE_GEO.promise) {
+    const key = t.key; LIVE_GEO.key = key;
+    LIVE_GEO.promise = Promise.resolve().then(() => tripGeo(t)).then(v => { if (!v && LIVE_GEO.key === key) LIVE_GEO.promise = null; return v; },
+      e => { if (LIVE_GEO.key === key) LIVE_GEO.promise = null; throw e; });
+  }
+  return LIVE_GEO.promise;
+}
 function garageLiveCanFetch(t) {
   return !!(t && t.src === 'work' && t.td && !t.destinationPending && !t.originPending && !(t.l && t.l.originPending));
 }
@@ -279,7 +289,7 @@ async function garageLiveEnsure() {
     if (!route && !s.requested && garageLiveCanFetch(s.trip)) {
       s.requested = true;
       // Chemin cartographique historique : mêmes arrondis privés et même cache.
-      const fallback = await tripGeo(s.trip);
+      const fallback = await garageLiveGeo(s.trip);
       if (!current()) return;
       s.fallback = fallback; route = garageLiveRouteFor(s.trip, fallback);
     }
