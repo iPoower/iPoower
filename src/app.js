@@ -2295,6 +2295,15 @@ function tripRisk(t) {
   const lv = worst ? worst.lv : 0, why = worst ? worst.why + (indet ? ' · ' + indet.why : '') : indet ? indet.why : null;
   return { lv, why, k: worst ? worst.k : indet ? 'frost' : null, causes: c.slice().sort((a, b) => b.lv - a.lv), tyreLv, tyreGeneric, indet: !!indet && lv === 0, indeterminate: indet ? [indet] : [] };
 }
+// État de la chaussée prévu sur un trajet (05/12/2026, bulletin pour l'assistant et briefing) : roadWet() du moteur, point par
+// point, sans autre seuil. « humide » dès qu'un point l'est ; « inconnue » seulement si une donnée de pluie manque ; sinon « sèche »
+// (une prévision sans pluie donne « sèche », jamais « inconnue »).
+function tripRoadState(t) {
+  const seq = t && Array.isArray(t.seq) ? t.seq : null; if (!seq || !seq.length) return 'inconnue';
+  let missing = false;
+  for (const s of seq) { const x = s && Array.isArray(s.hs) ? s.hs[s.i] : null; if (x && roadWet(s.hs, s.i)) return 'humide'; if (!x || !Number.isFinite(x.P)) missing = true; }
+  return missing ? 'inconnue' : 'sèche';
+}
 // Niveau global d'un trajet analysé (0 si aucune cause) ; null tant que le trajet n'est pas analysé.
 const tripRiskLv = t => { const r = tripRisk(t); return r ? r.lv : null; };
 const RISK_DOT = l => l >= 3 ? '🔴' : l >= 2 ? '🟠' : l >= 1 ? '🟡' : '🟢';
@@ -3100,6 +3109,7 @@ function briefCard(t, dayLbl) {
   return head + `
     ${genTop ? genericNote(genTop.gaps) : ''}
     ${tripRiskHtml(tripRisk(t), 'brf-global')}
+    <p class="brf-why" data-road-state="${tripRoadState(t)}">Chaussée prévue sur le trajet : ${tripRoadState(t)}</p>
     <div class="brf-m hasmap">${genTop ? gaugeSvg(null, 'x') : gaugeSvg(top.w.score, indic ? 'x' : lv)}
       <div class="brf-v"><span class="brf-lv">${genTop ? '🧪 APERÇU' : indic ? '◌ INDICATIF · ' + lvTxt(lv, t.res) : LV[lv].emoji + ' ' + lvTxt(lv, t.res)}</span>
         <span class="brf-car">Indice pneus · ${esc(top.c.short)} · ${esc(TYPE_LABEL[effType(top.c)] || '')}</span>
@@ -4550,6 +4560,7 @@ function renderSettings(force) {
       ${window.TWRC_VAULT && window.TWRC_VAULT.mode === 'plain' ? '<p class="sub" role="status"><b>Journal en lecture seule.</b> Exporte une copie de récupération, enregistre-la hors du navigateur, puis sélectionne ce fichier pour la vérifier. Les autres réglages restent utilisables.</p><label class="btn" for="journalCopy">Vérifier la copie enregistrée et activer l’archive</label><input type="file" id="journalCopy" accept=".json,application/json" hidden>'
         : window.TWRC_VAULT && window.TWRC_VAULT.journalNeedsRecovery ? '<p class="sub" role="status"><b>Journal en lecture seule.</b> Appuie sur Exporter : la copie est enregistrée et le journal est réactivé dans la foulée. Les autres réglages restent utilisables.</p>' : ''}
       <p class="sub" id="bkMsg" aria-live="polite"></p><div id="driveSyncPanel"></div></div>
+    ${bulletinSettingsHtml()}
     <div class="set-sec"><h3>🗂️ Données</h3><div class="frow"><div class="fld"><label for="demoSel">Scénario de démonstration</label><select id="demoSel">${Object.keys(DEMO_SCN).map(k => `<option value="${k}">${esc(DEMO_SCN[k].name)}</option>`).join('')}</select></div></div>
       <div class="chips"><button class="btn" data-act="demo-sel">Lancer la démo (données simulées)</button><button class="btn" data-act="reset">Réinitialiser les réglages</button>${window.TWRC_SEALED && !LOCKED() ? '<button class="btn" data-act="lock">Verrouiller cet appareil</button>' : ''}${LOCKED() && lsGet('twrc.nocode') ? '<button class="btn" data-act="withcode">J’ai un code de déverrouillage</button>' : ''}</div>
       <p class="disc">Les réglages sont enregistrés dans ce navigateur.</p></div>
@@ -4559,6 +4570,8 @@ function renderSettings(force) {
   loadVersion(); loadSwVersion(); renderDriveSync();
 }
 // @include app/drive-sync-view.js
+// @include app/bulletin-core.js
+// @include app/bulletin-view.js
 // @include app/storage-persist.js
 // @include app/nav-history.js
 // @include app/diagnostics.js
@@ -4724,6 +4737,7 @@ document.addEventListener('click', async e => {
   else if (a === 'drive-free') driveFreeStart();
   else if (a === 'drive-dest') driveSetupDest();
   else if (a === 'drive-free-end') driveFreeEnd();
+  else if (a === 'bulletin') bulletinToggle(t.dataset.v === '1');
   else if (a === 'drive-live') { lsSet(DRIVE_LIVE_KEY, t.dataset.v === '1' ? '1' : '0'); renderSettings(true); renderAll(); }
   else if (a === 'drive-base') { lsSet(DRIVE_BASE_KEY, t.dataset.v === 'ortho' ? 'ortho' : 'plan'); renderSettings(true); if (DRIVE.open && DRIVE.mv) DRIVE.mv.setTheme(document.getElementById('liveDrive').classList.contains('dv-night')); }
   else if (a === 'split-pick') { SPLIT.pick = parseInt(t.dataset.i, 10) || 0; renderTripSummary(); const back = document.querySelector('#secTripSummary [data-act=split-pick][data-i="' + SPLIT.pick + '"]'); if (back) back.focus({ preventScroll: true }); }

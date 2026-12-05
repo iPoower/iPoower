@@ -122,6 +122,8 @@ SUITE.push(['test_ux_mobile.js', 'UX mobile lot 1 : aucun texte sous 11 px, band
 SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false],
   ['e2e81-live-route.js', 'Onglet Live PC/iPhone (après Trajet) : vraie carte, simulation, GPS, reprise, focus, thèmes et nettoyage', true]);
 SUITE.push(['e2e164-live-3d.js', 'Live 3D PC/iPhone : Embarquée, Hélico, Ensemble sur three.js signé, étiquettes hors encarts, 320 px, libération GPU et repli 2D si SRI refusée', true]);
+SUITE.push(['test_bulletin.js', 'Bulletin pour l’assistant : champs fermés, validité, garde-fou lieux, chaussée = roadWet, écriture Drive limitée au dossier du bulletin, jeton interne', false],
+  ['e2e165-bulletin.js', 'Bulletin pour l’assistant PC/iPhone : désactivé par défaut, un seul Google Doc réécrit, hors dossier de synchro, même niveau et chaussée que l’écran, échec visible, jamais bloquant', true]);
 SUITE.push(['test_sync_merge.js', 'fusion PC ↔ iPhone (étape 1) : journal cumulatif, relevés additifs, réglages par chemin sans arbitrage d’horloge, état de l’appareil jamais importé', false]);
 SUITE.push(['test_key_recovery_matrix.js', 'clés : appareil vierge, perte des deux appareils, code préréglage ≠ coffre, mauvais code, ancienne copie, Control Vault sans clé', false]);
 SUITE.push(['test_data_coverage.js', 'couverture des données : chaque clé classée, export/Drive conformes au code, exclusions justifiées', false]);
