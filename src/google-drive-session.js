@@ -225,7 +225,54 @@ const GoogleDriveSession = (() => {
         picker.setVisible(true);
       });
     }
-    return Object.freeze({ prepare, connect, renew, confirmAccount, newFolder, listDedicatedFolders, chooseDedicatedFolder, chooseFolder, resume, disconnect,
+    // Bulletin pour l'assistant (05/12/2026) : SEULE écriture hors du transport chiffré, et seulement ce texte court, converti en
+    // UN Google Doc (étiquette rc_bulletin=doc-v1), dans le SEUL dossier étiqueté rc_bulletin=folder-v1 appartenant au compte
+    // approuvé. Jamais le dossier de synchronisation (étiquette cv_contract, ni un dossier dédié connu), jamais un fichier ou un
+    // dossier choisi par l'appelant. Jeton utilisé ici seulement, jamais renvoyé. Pas de fileAccess() : la synchronisation en
+    // cours n'est pas interrompue. Une écriture à la fois, 15 s au plus ; toute déconnexion pendant l'écriture l'annule.
+    let bulletinBusy = false;
+    async function writeBulletin(text) {
+      if (typeof text !== 'string' || !text || text.length > 4000) return fail('bulletin');
+      if (bulletinBusy) return fail('busy');
+      if (!token || Date.now() >= until) return fail('auth');
+      if (!identity || approvedAccount !== identity.id) return fail('confirmation');
+      if (typeof host.fetch !== 'function') return fail('network');
+      bulletinBusy = true;
+      const lease = epoch, bearer = token, ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+      const API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
+      const KEY = 'rc_bulletin', FOLDER = 'folder-v1', DOC = 'doc-v1', FIELDS = 'id,mimeType,trashed,ownedByMe,parents,appProperties';
+      const call = async (url, init = {}) => {
+        const r = await host.fetch(url, { ...init, headers: { ...init.headers, Authorization: 'Bearer ' + bearer }, signal: ctl.signal, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+        if (lease !== epoch || Date.now() >= until) return fail('auth');
+        if (!r.ok) return fail(r.status === 401 || r.status === 403 ? 'auth' : 'network');
+        return r.json();
+      };
+      const ours = (f, kind, mime) => !!f && typeof f.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(f.id) && f.ownedByMe === true && f.trashed !== true &&
+        f.mimeType === mime && !!f.appProperties && f.appProperties[KEY] === kind && !Object.hasOwn(f.appProperties, 'cv_contract') && !dedicated.has(f.id);
+      const list = async q => { const v = await call(API + '?' + new URLSearchParams({ q, spaces: 'drive', orderBy: 'createdTime', pageSize: '10', fields: 'files(' + FIELDS + ')' })); return Array.isArray(v && v.files) ? v.files : []; };
+      const FMIME = 'application/vnd.google-apps.folder', DMIME = 'application/vnd.google-apps.document';
+      try {
+        const folders = (await list(`mimeType = '${FMIME}' and trashed = false and 'me' in owners and appProperties has { key='${KEY}' and value='${FOLDER}' }`)).filter(f => ours(f, FOLDER, FMIME));
+        let folder = folders.length ? folders[0].id : null;
+        if (!folder) {
+          const f = await call(API + '?fields=' + FIELDS, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ name: 'Race Control - Bulletin', mimeType: FMIME, appProperties: { [KEY]: FOLDER } }) });
+          if (!ours(f, FOLDER, FMIME)) return fail('bulletin');
+          folder = f.id;
+        }
+        const docs = (await list(`'${folder}' in parents and trashed = false and 'me' in owners and appProperties has { key='${KEY}' and value='${DOC}' }`)).filter(f => ours(f, DOC, DMIME) && Array.isArray(f.parents) && f.parents.includes(folder));
+        let doc;
+        if (docs.length) doc = await call(UP + '/' + docs[0].id + '?uploadType=media&fields=' + FIELDS, { method: 'PATCH', headers: { 'Content-Type': 'text/plain; charset=UTF-8' }, body: text });
+        else {
+          const b = 'rc-bulletin-' + [...host.crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
+          const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: 'Bulletin Race Control', mimeType: DMIME, parents: [folder], appProperties: { [KEY]: DOC } })}\r\n--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n--${b}--`;
+          doc = await call(UP + '?uploadType=multipart&fields=' + FIELDS, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+        }
+        if (!ours(doc, DOC, DMIME) || !Array.isArray(doc.parents) || !doc.parents.includes(folder)) return fail('bulletin');
+        return Object.freeze({ written: true, duplicates: Math.max(0, folders.length - 1) + Math.max(0, docs.length - 1) });
+      } catch (e) { throw err(e && ['auth', 'confirmation', 'bulletin', 'network'].includes(e.code) ? e.code : 'network'); }
+      finally { clearTimeout(timer); bulletinBusy = false; }
+    }
+    return Object.freeze({ prepare, connect, renew, confirmAccount, newFolder, listDedicatedFolders, chooseDedicatedFolder, chooseFolder, resume, disconnect, writeBulletin,
       get remainingMs() { return token && Date.now() < until ? until - Date.now() : 0; }, get renewing() { return !!renewing; },
       get identity() { return identity && { ...identity }; }, get confirmed() { return !!approvedAccount; },
       get connected() { if (token && (Date.now() >= until || provider.connected === false)) disconnect(); return !!token; } });

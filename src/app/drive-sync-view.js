@@ -458,6 +458,7 @@ function driveOnChange(state) {
   if (state.state === 'SYNCED') {
     driveBadgeLoad(); const had = DRIVE_BADGE.pending > 0 || !DRIVE_BADGE.syncedAt;
     DRIVE_BADGE.pending = 0; DRIVE_BADGE.pendingSince = 0; DRIVE_BADGE.list = []; DRIVE_BADGE.syncedAt = Date.now(); driveBadgeSave(had);
+    if (typeof bulletinAfterSync === 'function') bulletinAfterSync();   // bulletin pour l'assistant : différé, jamais bloquant
   }
   renderDriveSync();
 }

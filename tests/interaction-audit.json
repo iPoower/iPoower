@@ -598,5 +598,9 @@
   "debrief-field": {
     "suite": "e2e152-releve-terrain-gps.js",
     "result": "compteur du relevé terrain GPS modifié (0 à 99)"
+  },
+  "bulletin": {
+    "suite": "e2e165-bulletin.js",
+    "result": "active ou désactive le bulletin pour l’assistant sur cet appareil (clé twrc.drive.bulletin, jamais synchronisée) ; activé, écrit le Google Doc après une sauvegarde Drive réussie"
   }
 }
