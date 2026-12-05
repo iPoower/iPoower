@@ -1,11 +1,13 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), vm = require('node:vm'), assert = require('node:assert/strict'), { spawnSync } = require('node:child_process');
-const ROOT = path.resolve(__dirname, '..'), { LEAFLET, ASSETS, copy } = require('../tools/web-assets');
+const ROOT = path.resolve(__dirname, '..'), { LEAFLET, ASSETS, THREE_JS, THREE_ASSETS, copy } = require('../tools/web-assets');
 let n = 0; const test = (name, fn) => { fn(); n++; console.log('✅ ' + name); };
 const built = path.join(ROOT, '.ci/dist'), html = fs.readFileSync(path.join(built, 'index.html'), 'utf8');
 test('CSP assemblée : uniquement empreintes de scripts, aucune origine/CDN ou eval autorisés', () => {
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1], scripts = /script-src ([^;]+)/.exec(policy)[1];
   assert(!/https?:|'self'|'unsafe-inline'|'unsafe-eval'|unpkg/.test(scripts)); assert(scripts.includes("'" + LEAFLET.js + "'"));
+  assert(scripts.includes("'" + THREE_JS.js + "'")); assert(html.includes("js.src = 'vendor/three/three.min.js'"));
+  for (const name of THREE_ASSETS) assert(fs.existsSync(path.join(built, 'vendor/three', name)));
   assert(policy.includes("script-src-attr 'none'")); assert(policy.includes("object-src 'none'")); assert(policy.includes("base-uri 'none'"));
   assert(html.includes('<meta name="referrer" content="no-referrer">'));
   assert(html.includes("js.src = 'vendor/leaflet/leaflet.js'"));

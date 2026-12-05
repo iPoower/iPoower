@@ -82,7 +82,20 @@ margin:0 -14px -14px;padding:0 0 14px;background:var(--bx-bg);color:var(--bx-fg)
 #secLive .bx-spd{right:12px;top:54px;padding:6px 10px;gap:10px}#secLive .bx-spd b{font-size:30px}#secLive .bx-spd span{font-size:11px}#secLive .bx-lim i{width:46px;height:46px;border-width:5px;font-size:18px}
 #secLive .bx-hud{left:12px;bottom:12px;padding:8px 12px}#secLive .bx-hud b{font-size:30px}#secLive .bx-hud span{font-size:12px}#secLive .bx-hud small{font-size:11px}}
 #secLive .bx-carte{padding:10px;color-scheme:normal;color:var(--fg);background:var(--bg)}
-#secLive .bx[data-view=plan] .bx-carte,#secLive .bx[data-view=carte] .bx-track{display:none}
+#secLive .bx[data-view=plan] .bx-carte,#secLive .bx[data-view=carte] .bx-track,#secLive .bx:is([data-view=emb],[data-view=heli],[data-view=ens]) .bx-carte{display:none}
+#secLive .bx:is([data-view=emb],[data-view=heli],[data-view=ens]) .bx-track>svg{visibility:hidden}
+#secLive .bx-3d{position:absolute;inset:0;display:none;overflow:hidden;background:linear-gradient(#1d2a3c,#0d0e12)}
+#secLive .bx-3d.xon{display:block}
+#secLive .bx-3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}
+#secLive .bx-3dl{position:absolute;inset:0;pointer-events:none}
+#secLive .bx-3dl span{position:absolute;left:0;top:0;height:22px;padding:0 7px;display:flex;align-items:center;white-space:nowrap;font:600 11.5px var(--f-body);color:#fff;background:rgba(5,5,7,.78);border:1px solid var(--bx-ln2);border-radius:2px}
+#secLive .bx-3dl span.xsec{font:italic 800 13px var(--f-disp);border-color:var(--lv)}
+#secLive .bx-3dl span.xme{font:700 11px var(--f-mono);border-color:var(--bx-red)}
+#secLive .bx-3dm{position:absolute;inset:auto 12px 50%;text-align:center;color:var(--bx-fg2);font-size:13px}
+#secLive .bx-3dnote{margin:0;padding:6px 10px;font:11px var(--f-mono);color:var(--bx-fg2);border-top:1px solid var(--bx-ln)}
+#secLive .bx-3dnote.xfail{color:var(--bx-g1)}
+#secLive .bx-vsw button:disabled{opacity:.45;cursor:not-allowed}
+@container (max-width:559px){#secLive .bx-vsw{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));width:100%}#secLive .bx-vsw button{grid-column:span 2;padding:5px 4px;min-width:0}#secLive .bx-vsw button:is([data-bx-view=plan],[data-bx-view=carte]){grid-column:span 3}}
 #secLive .bx-ctrl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
 #secLive .bx-go{background:var(--bx-red);color:#fff;border:0;min-height:50px;padding:8px 22px;font:italic 800 19px var(--f-disp);letter-spacing:.06em;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);text-transform:uppercase}
 #secLive .bx-go:disabled{opacity:.45;cursor:default}

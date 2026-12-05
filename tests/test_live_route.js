@@ -178,4 +178,63 @@ test('retransmission : module pur, sans réseau, stockage, horloge ni limitation
   assert.doesNotMatch(code, /\b(?:fetch|localStorage|sessionStorage|indexedDB|navigator|setInterval|setTimeout|requestAnimationFrame|Date\.now)\b|new Date\(\s*\)/);
   assert.doesNotMatch(code, /maxspeed|limitation en vigueur|R413/i);
 });
+// Vues 3D (Embarquée, Hélico, Ensemble) : calculs purs du monde stylisé.
+const wcx = {}; vm.createContext(wcx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/app/live-world-core.js'), 'utf8') + ';this.api=Live3DPure;', wcx);
+const W3 = wcx.api;
+// Tracé fictif en L : 1 000 m vers l'est puis 500 m vers le sud (repère du plan : y = sud).
+const wc = { xy: [[0, 0], [1000, 0], [1000, 500]], f: [0, 1000 / 1500, 1], km: 1.5 };
+test('3D : tracé rééchantillonné tous les 10 m, fractions croissantes, tangentes unitaires, boîte exacte', () => {
+  const P = W3.path(wc, 10);
+  assert(P.pts.length >= 150 && P.pts.length <= 152, String(P.pts.length));
+  P.pts.forEach((p, i) => { assert(Math.abs(Math.hypot(p.tx, p.tz) - 1) < 1e-9); if (i) assert(p.f >= P.pts[i - 1].f); });
+  assert.equal(P.pts[0].f, 0); assert.equal(P.pts[P.pts.length - 1].f, 1);
+  assert.equal(JSON.stringify(P.box), '[0,0,1000,500]');
+  for (let i = 1; i < P.pts.length - 1; i++) assert(Math.hypot(P.pts[i].x - P.pts[i - 1].x, P.pts[i].z - P.pts[i - 1].z) <= 10 + 1e-9);
+  assert.equal(W3.path(null), null); assert.equal(W3.path({ xy: [[0, 0]], f: [0] }), null);
+});
+test('3D : position par fraction de distance réelle et cap lissé (virage anticipé, jamais de saut)', () => {
+  const P = W3.path(wc, 10), a = W3.frameAt(P, 0.5, 0), b = W3.frameAt(P, 1000 / 1500 - 0.01, 60), z = W3.frameAt(P, 1, 0);
+  assert(Math.abs(a.x - 750) < 1e-6 && Math.abs(a.z) < 1e-6);
+  assert(b.hx > 0 && b.hz > 0, 'le cap tourne déjà vers le sud avant le virage');
+  assert(Math.abs(z.x - 1000) < 1e-6 && Math.abs(z.z - 500) < 1e-6);
+  assert.equal(W3.frameAt(P, -3, 0).x, 0); assert(Math.abs(W3.frameAt(P, 9, 0).z - 500) < 1e-6);
+});
+test('3D : caméras derrière la voiture (Embarquée, Hélico) et Ensemble qui cadre tout le tracé dans la zone libre', () => {
+  const P = W3.path(wc, 10), fr = W3.frameAt(P, .2, 60);
+  const e = W3.camera('emb', fr, P.box, 0), h = W3.camera('heli', fr, P.box, 0);
+  assert(e.pos[0] < fr.x && e.look[0] > fr.x && e.pos[1] > 2 && e.pos[1] < 5);
+  assert(h.pos[0] < fr.x && h.pos[1] > 40);
+  const tall = W3.camera('ens', fr, P.box, 0, { fov: 50, aspect: 2.5, frac: .5 }, P.pts), wide = W3.camera('ens', fr, P.box, 0, { fov: 50, aspect: 2.5, frac: 1 }, P.pts);
+  assert(tall.dist > wide.dist, 'moins de place libre = caméra plus haute');
+  assert.equal(JSON.stringify(tall.look), '[500,0,250]');
+  const r = W3.camera('heli', fr, P.box, Math.PI);
+  assert(r.pos[0] > fr.x, 'glisser d’un demi-tour place l’hélico devant la voiture');
+});
+test('3D : décor fictif reproductible, jamais sur la route ni dans les villages', () => {
+  const P = W3.path(wc, 10), G = W3.grid(P, 60), seed = W3.seed('trajet fictif');
+  assert.equal(seed, W3.seed('trajet fictif')); assert.notEqual(seed, W3.seed('autre trajet'));
+  const t1 = W3.trees(P, G, W3.prng(seed), 300, [{ x: 0, z: 0, r: 200 }]), t2 = W3.trees(P, G, W3.prng(seed), 300, [{ x: 0, z: 0, r: 200 }]);
+  assert.deepEqual(t1, t2); assert(t1.length > 200);
+  t1.forEach(t => { assert(!W3.nearRoad(G, t.x, t.z, 16)); assert(Math.hypot(t.x, t.z) >= 200); });
+  const hs = W3.houses(P, G, W3.prng(seed), 0, 20);
+  assert(hs.length > 5); hs.forEach(h => assert(!W3.nearRoad(G, h.x, h.z, 11)));
+  const r = W3.prng(1); for (let i = 0; i < 1000; i++) { const v = r(); assert(v >= 0 && v < 1); }
+});
+test('3D : hauteur du soleil (NOAA simplifié) et ambiance jour / crépuscule / nuit', () => {
+  const el = (iso, lat, lon) => W3.sunElevation(Date.parse(iso), lat, lon);
+  assert(Math.abs(el('2026-06-21T11:52:00Z', 48.85, 2.35) - 64.6) < 1, 'midi solaire, solstice d’été');
+  assert(Math.abs(el('2026-12-21T11:52:00Z', 48.85, 2.35) - 17.7) < 1, 'midi solaire, solstice d’hiver');
+  assert(el('2026-12-21T00:00:00Z', 48.85, 2.35) < -60);
+  assert(Math.abs(el('2026-10-20T06:20:00Z', 48, 2)) < 1.5, 'lever du soleil vers 08:20 heure de Paris');
+  assert.equal(W3.sunElevation(NaN, 48, 2), null);
+  assert.equal(W3.sky(-30).k, 0); assert.equal(W3.sky(40).k, 1); assert(W3.sky(null).k > 0 && W3.sky(null).k < 1);
+});
+test('3D : module pur, sans réseau, stockage, horloge ni limitation de vitesse', () => {
+  const code = fs.readFileSync(path.join(__dirname, '../src/app/live-world-core.js'), 'utf8');
+  assert.doesNotMatch(code, /\b(?:fetch|localStorage|sessionStorage|indexedDB|navigator|document|window|setInterval|setTimeout|requestAnimationFrame|Date\.now)\b|new Date\(\s*\)/);
+  const view = fs.readFileSync(path.join(__dirname, '../src/app/live-world-view.js'), 'utf8');
+  assert.doesNotMatch(code + view, /maxspeed|limitation en vigueur|R413|localStorage|sessionStorage|indexedDB/i);
+  assert.match(view, /js\.integrity = 'sha384-/); assert.doesNotMatch(view, /https?:\/\//);
+});
 console.log(n+'/'+n+' scénarios LIVE ROUTE validés');

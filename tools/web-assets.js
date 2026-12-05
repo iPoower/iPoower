@@ -11,6 +11,11 @@ const MAPLIBRE = {
   js: 'sha384-wkz3bHd2XHn0zfBLsJfGiElUhnowWv/hdfV/QfPpaQXPrS1euKdOIZFHNVrbocON',
   worker: 'sha384-nihfgYxLAwZc2OGkDb9/UgCi7mzsDxEbeUKuYBlMywKVRZPdD1dNli4fql0bu19P'
 };
+// three.js r159 (vues 3D Embarquée / Hélico / Ensemble de l'onglet Live) auto-hébergé : build/three.min.js, script classique
+// (variable globale THREE), aucun eval ; octets identiques au paquet npm three@0.159.0
+// (intégrité du registre sha512-eCmhlLGb…EvLInA== vérifiée le 04/12/2026). Chargé seulement à l'ouverture d'une vue 3D.
+const THREE_JS = { js: 'sha384-Lwojr+0fOVR25P8bdL6E0T2dv0q0ZT4Yy2Ia1dGOz6b5jLSzWZkdqlw0cKTQYKzT' };
+const THREE_ASSETS = ['three.min.js', 'LICENSE.txt'];
 // Feuille de style de MapLibre NON embarquée (contrôle de confidentialité : motif numérique pris pour une coordonnée) :
 // les 4 règles utiles sont dans src/style.css.
 const MAPLIBRE_ASSETS = ['maplibre-gl-csp.js', 'maplibre-gl-csp-worker.js', 'LICENSE.txt'];
@@ -41,5 +46,11 @@ function copy(root, out) {
     const target = path.join(root, out, 'vendor/maplibre', file);
     fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, ml.get(file));
   }
+  const th = new Map(THREE_ASSETS.map(file => [file, readAsset(path.join(root, 'src/vendor/three', file))]));
+  if ('sha384-' + crypto.createHash('sha384').update(th.get('three.min.js')).digest('base64') !== THREE_JS.js) throw new Error('Intégrité three.js refusée : three.min.js');
+  for (const file of THREE_ASSETS) {
+    const target = path.join(root, out, 'vendor/three', file);
+    fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, th.get(file));
+  }
 }
-module.exports = { LEAFLET, ASSETS, MAPLIBRE, MAPLIBRE_ASSETS, copy };
+module.exports = { LEAFLET, ASSETS, MAPLIBRE, MAPLIBRE_ASSETS, THREE_JS, THREE_ASSETS, copy };

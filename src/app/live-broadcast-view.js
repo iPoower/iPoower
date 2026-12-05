@@ -1,5 +1,6 @@
 // @include app/live-broadcast-core.js
 // @include app/live-broadcast-style.js
+// @include app/live-world-view.js
 /* ONGLET LIVE · RETRANSMISSION (04/12/2026) : l'onglet Live habillé comme une retransmission de course (grille des départs,
  * circuit du trajet en trois secteurs, feux, HUD, secteurs, télémétrie, course contre la pluie, radio, direction de course).
  * Lecture seule du contexte partagé : trajet actif sinon prochain trajet, voiture du Garage, prévisions déjà reçues, tracé
@@ -8,7 +9,8 @@
 const LIVE_BC = { root: null, trip: null, car: null, scene: null, context: null, route: null, circuit: null, fallback: null, requested: false,
   loading: false, gen: 0, shift: 0, pending: false, timer: null, raf: null, replay: null, prev: null, log: [], data: null, dataAt: 0, track: null,
   chart: null, speed: null, resize: null, width: 0, lastDom: 0, media: null, speaking: false };
-// Vue Plan / Carte retenue pour la session (mémoire seulement, rien n'est stocké).
+// Vue retenue pour la session (Embarquée, Hélico, Ensemble, Plan, Carte ; mémoire seulement, rien n'est stocké). Plan par défaut :
+// la 3D (≈ 650 ko, GPU) ne se charge que si on la demande.
 let LIVE_BC_VIEW = 'plan';
 const LIVE_BC_FLAGS = [['var(--bx-g0)'], ['var(--bx-g1)'], ['var(--bx-g1)', 'var(--bx-g1)'], ['var(--bx-g3)']];
 const liveBcLv = l => Number.isInteger(l) && l >= 0 && l <= 3 ? 'l' + l : 'lx';
@@ -40,14 +42,15 @@ function liveBcHtml() {
     '<div class="bx-thead" aria-hidden="true"><span>POS</span><span></span><span>DÉPART</span><span></span><span>ÉCART</span></div><div class="bx-list" data-bx="tower"></div></section>' +
     '<div class="bx-main">' +
     '<section class="bx-pan" aria-label="Circuit du trajet"><div class="bx-ph"><h3 data-bx="title">Circuit du trajet</h3>' +
-    '<div class="bx-vsw" role="group" aria-label="Vue du trajet"><button type="button" data-bx-view="plan" aria-pressed="' + (LIVE_BC_VIEW === 'plan') + '">Plan</button>' +
-    '<button type="button" data-bx-view="carte" aria-pressed="' + (LIVE_BC_VIEW === 'carte') + '">Carte</button></div></div>' +
-    '<div class="bx-track" data-bx="track"><svg data-bx="tsvg" role="img" aria-label="Le trajet dessiné comme un circuit en trois secteurs colorés selon le niveau de risque, avec la position estimée"></svg>' +
+    '<div class="bx-vsw" role="group" aria-label="Vue du trajet">' + [['emb', 'Embarquée'], ['heli', 'Hélico'], ['ens', 'Ensemble'], ['plan', 'Plan'], ['carte', 'Carte']]
+      .map(([v, t]) => '<button type="button" data-bx-view="' + v + '" aria-pressed="' + (LIVE_BC_VIEW === v) + '">' + t + '</button>').join('') + '</div></div>' +
+    '<div class="bx-track" data-bx="track"><div class="bx-3d" data-bx="v3"></div><svg data-bx="tsvg" role="img" aria-label="Le trajet dessiné comme un circuit en trois secteurs colorés selon le niveau de risque, avec la position estimée"></svg>' +
     '<div class="bx-lights" role="img" aria-label="Feux de départ : 0 allumé sur 5" data-bx="lights">' + lamps + '</div>' +
     '<div class="bx-lstate" data-bx="lstate" role="status">SUR LA GRILLE</div>' +
     '<div class="bx-spd"><div class="bx-lim" role="img" aria-label="Limitation non disponible : fonction de navigation gelée"><i>—</i><em>non disponible</em></div>' +
     '<div class="xv"><b data-bx="spd">0</b><span>km/h · vitesse prévue</span><small data-bx="pk">PK —</small></div></div>' +
     '<div class="bx-hud"><small data-bx="hud-tag"></small><b data-bx="hud-big">—</b><span data-bx="hud-line"></span></div></div>' +
+    '<p class="bx-3dnote" data-bx="vnote" role="status" hidden></p>' +
     '<div class="bx-carte" data-live-part="cockpit"></div></section>' +
     '<div class="bx-ctrl"><button type="button" class="bx-go" data-bx-act="replay">Rejouer en accéléré</button>' +
     '<div class="bx-dep"><b data-bx="dep">--:--</b><span data-bx="dep-sub"></span></div>' +
@@ -86,7 +89,7 @@ function liveBcAllowed() {
   return !!(LIVE_BC.root && LIVE_BC.root.isConnected && UI.view === 'live' && !document.hidden && !GARAGE_LIVE.suspended && !LOCKED());
 }
 function liveBcStop() {
-  const s = LIVE_BC;
+  const s = LIVE_BC; live3dStopLoop();
   clearTimeout(s.timer); s.timer = null;
   if (s.raf != null) cancelAnimationFrame(s.raf);
   s.raf = null;
@@ -98,7 +101,7 @@ function liveBcSilence() {
 }
 function liveBcDetach() {
   const s = LIVE_BC;
-  liveBcStop(); liveBcSilence();
+  liveBcStop(); liveBcSilence(); live3dDetach();
   if (s.resize) s.resize.disconnect();
   s.gen++;
   Object.assign(s, { root: null, trip: null, car: null, scene: null, context: null, route: null, circuit: null, fallback: null, requested: false, loading: false,
@@ -264,7 +267,7 @@ function liveBcTrack() {
   const ov = liveBcOverlays(box), topBand = Math.max(40, ...ov.filter(r => r.top).map(r => r.y + r.h)), hudBand = Math.max(0, ...ov.filter(r => !r.top).map(r => r.h + 4));
   const by = phone ? topBand + 22 : 0, myT = phone ? by + 34 : Math.max(100, topBand + 30), myB = Math.max(phone ? 0 : 92, hudBand + 30);
   let want = '';
-  if (c && phone) {
+  if (c && phone && !live3dIs(LIVE_BC_VIEW)) {
     const [x0, y0, x1, y1] = c.box, mx = Math.max(26, W * .05), need = myT + myB + (y1 - y0) * (W - 2 * mx) / Math.max(1, x1 - x0);
     want = Math.round(Math.max(470, Math.min(660, need))) + 'px';
   }
@@ -540,6 +543,7 @@ function liveBcTick(force) {
   if (s.prev) liveBcTransitions(s.prev, st);
   if (force === true || changed || t - s.lastDom > 250) { s.lastDom = t; liveBcSectors(st); liveBcCursor(st.valid && st.ph !== 'pre' ? st.f : null, kmh || 0); }
   s.prev = st.valid ? { ph: st.ph, sector: st.sector, dep: st.dep, dur: st.dur, valid: true } : null;
+  if (live3dIs(LIVE_BC_VIEW)) live3dUpdate(st, force === true);
 }
 function liveBcPulse() {
   const s = LIVE_BC; liveBcStop();
@@ -563,9 +567,12 @@ function liveBcRedraw() {
   s.width = w; liveBcTrack(); liveBcChart(); liveBcSpeed(); liveBcTick(true);
 }
 function liveBcSetView(view) {
-  const s = LIVE_BC, bx = s.root; if (!bx || (view !== 'plan' && view !== 'carte')) return;
+  const s = LIVE_BC, bx = s.root; if (!bx || (view !== 'plan' && view !== 'carte' && !live3dIs(view))) return;
+  if (live3dIs(view) && LIVE_3D.status === 'failed') { live3dFail(LIVE_3D.why); return; }
   bx.dataset.view = view; LIVE_BC_VIEW = view;
   bx.querySelectorAll('[data-bx-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.bxView === view)));
+  if (live3dIs(view)) { liveBcTrack(); live3dShow(view); liveBcTick(true); return; }
+  live3dHide(); if (LIVE_3D.status !== 'failed') live3dNote('', false);
   if (view === 'plan') { liveBcTrack(); liveBcTick(true); }
 }
 async function liveBcEnsureRoute() {
