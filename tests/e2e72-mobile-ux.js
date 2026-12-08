@@ -67,9 +67,9 @@ async function run(browser, width, dev) {
           assert.equal(await p.locator('#secTripSummary a').innerText(), 'Modifier le trajet');
         }
         if (view === 'gps') assert(await p.locator('#secGps .gps-go').first().isVisible());   // action principale (Démarrer ou Rouler sans destination)
-        if (view === 'live') assert.match(await p.locator('#secLive h2').innerText(), /LIVE/);   // onglet dédié au cockpit (03/12)
+        if (view === 'live') assert.equal(await p.locator('#secLive #veille h2').textContent(), 'Écran de veille météo');   // onglet Veille (08/12, ex-cockpit Live)
         if (width === 414) {
-          const key = { pneus: '#decisionCore .decision-mount', meteo: '#decisionCore .decision-trip', garage: '#secGarage .garage-edit', analyse: '#secLab .lab-hero', trajet: '#secTripSummary a', live: '#secLive h2', gps: '#secGps .gps-go' }[view];
+          const key = { pneus: '#decisionCore .decision-mount', meteo: '#decisionCore .decision-trip', garage: '#secGarage .garage-edit', analyse: '#secLab .lab-hero', trajet: '#secTripSummary a', live: '#secLive [data-vl=temp]', gps: '#secGps .gps-go' }[view];
           const screen = await p.evaluate(selector => {
             const box = document.querySelector(selector).getBoundingClientRect(), nav = document.getElementById('viewSeg').getBoundingClientRect();
             return { top: box.top, bottom: box.bottom, nav: nav.top };

@@ -602,5 +602,13 @@
   "bulletin": {
     "suite": "e2e165-bulletin.js",
     "result": "active ou désactive le bulletin pour l’assistant sur cet appareil (clé twrc.drive.bulletin, jamais synchronisée) ; activé, écrit le Google Doc après une sauvegarde Drive réussie"
+  },
+  "veille-fs": {
+    "suite": "e2e166-veille.js",
+    "result": "met l’écran de veille météo en plein écran ou en sort ; en plein écran, les commandes disparaissent après 4 s sans mouvement"
+  },
+  "veille-wake": {
+    "suite": "e2e166-veille.js",
+    "result": "garde l’écran allumé tant que l’onglet Veille est affiché (Screen Wake Lock, sur demande seulement, jamais mémorisé) ou rend le verrou"
   }
 }
