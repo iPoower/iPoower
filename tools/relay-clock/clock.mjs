@@ -66,6 +66,14 @@ export function cooldownSince(now, staleSince) {
 export function stuckRuns(runs, now) {
   return runs.filter(r => ACTIVE.has(r.status) && Number.isFinite(runTime(r.created_at, now)) && now - runTime(r.created_at, now) >= STUCK_MIN * 60e3);
 }
+// Runs fantômes (incident du 7 décembre 2026) : le run 47899916291 est resté « queued » plus de 24 h sans jamais démarrer ;
+// GitHub refusait son annulation (HTTP 409, y compris force-cancel) et sa suppression (403). L'horloge levait une erreur à
+// chaque tick et ne relançait plus jamais le relais. Un run que GitHub refuse d'annuler avec 409 n'est donc plus compté :
+// il est retiré de la liste avant la garde (il ne bloque pas la concurrence : un run planifié a abouti pendant qu'il était
+// en file). Toute autre réponse non 2xx garde l'arrêt en erreur (aucun dispatch à l'aveugle). Pur.
+export function unkillable(runs, ghosts) {
+  return runs.filter(r => !ghosts.has(r.id));
+}
 // Un run réussi qui aurait publié retiendrait-il l'horloge ? Heure fiable : dans la fenêtre de refroidissement. Heure dans
 // le futur (ramenée à maintenant, vraie heure inconnue) : seulement pendant les COOLDOWN_MIN qui suivent le passage à « dû »,
 // fenêtre maximale d'un run normal, jamais pendant toute la durée du décalage. Pur.
@@ -137,16 +145,23 @@ export async function tick(env, { fetchImpl = fetch, now = Date.now(), log = con
   const emit = () => log(JSON.stringify({ t: new Date(now).toISOString(), decision: out.decision, age_min: out.age == null ? null : Math.round(out.age * 10) / 10, action: out.action, reason: out.reason, status: out.status }));
   try {
     if (d.decision === 'fresh') return out;
-    const runs = await relayRuns(env, fetchImpl), stuck = stuckRuns(runs, now).filter(r => Number.isSafeInteger(r.id)).slice(0, 3);
+    let runs = await relayRuns(env, fetchImpl);
+    const stuck = stuckRuns(runs, now).filter(r => Number.isSafeInteger(r.id)).slice(0, 3);
     if (stuck.length) {   // auto-réparation : annuler, puis relancer au tick suivant (le run annulé libère la concurrence)
+      const ghosts = new Set();
       for (const r of stuck) {
         const c = await fetchImpl(`${GH}/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders(env), signal: AbortSignal.timeout(15000) });
         out.status = c.status;
+        if (c.status === 409) { ghosts.add(r.id); continue; }   // GitHub refuse : run fantôme (voir unkillable), ignoré
         if (c.status < 200 || c.status >= 300) { out.action = 'error'; out.reason = 'annulation du run bloqué refusée'; throw new Error(`Annulation d'un run bloqué refusée par GitHub : HTTP ${c.status}`); }
       }
-      const oldest = Math.max(...stuck.map(r => now - Date.parse(r.created_at)));
-      out.action = 'cancelled'; out.reason = `${stuck.length} run${stuck.length > 1 ? 's' : ''} bloqué${stuck.length > 1 ? 's' : ''} depuis ${Math.round(oldest / 60e3)} min annulé${stuck.length > 1 ? 's' : ''}`;
-      return out;
+      const cancelled = stuck.filter(r => !ghosts.has(r.id));
+      if (cancelled.length) {
+        const oldest = Math.max(...cancelled.map(r => now - Date.parse(r.created_at)));
+        out.action = 'cancelled'; out.reason = `${cancelled.length} run${cancelled.length > 1 ? 's' : ''} bloqué${cancelled.length > 1 ? 's' : ''} depuis ${Math.round(oldest / 60e3)} min annulé${cancelled.length > 1 ? 's' : ''}` + (ghosts.size ? ` · ${ghosts.size} fantôme ignoré` : '');
+        return out;
+      }
+      runs = unkillable(runs, ghosts);   // seulement des fantômes : la garde décide sans eux, dans ce même tick
     }
     if (!runs.some(r => ACTIVE.has(r.status))) {
       for (const r of publicationCandidates(runs, now, d.staleSince)) r.published = await runPublished(env, fetchImpl, r.id);

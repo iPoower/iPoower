@@ -337,6 +337,9 @@ Cron Cloudflare (1 min) ──► lit l'âge public d'obs.json (Pages, sans jeto
    ▼
 auto-réparation : run du relais encore actif (en file, en attente, en cours) depuis ≥ 20 min (timeout du job : 8 min)
    │                                  → annulé (« cancelled ») ; il libère la concurrence, relais relancé au tick suivant
+   │ annulation refusée par GitHub avec 409 (run fantôme, incident du 7/12/2026 : « queued » plus de 24 h,
+   │   ni annulable ni supprimable) → ignoré, retiré de la liste ; la garde décide sans lui, dans le même tick
+   │ tout autre refus (403, 500…)       → erreur, aucun dispatch
    ▼
 garde anti-tempête (API GitHub, runs de race-control.yml et race-control-watchdog.yml)
    │ run en file ou en cours             → skipped « relais déjà en cours »
