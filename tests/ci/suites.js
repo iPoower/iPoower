@@ -49,7 +49,7 @@ SUITE.push(['test_geolocation.js', 'localisation : précision, provenance, géof
   ['e2e49-interactions.js', 'commandes : clics réels PC/iPhone, saisie, clipboard, recherche dynamique et rerender', true],
   ['e2e50-geolocation.js', 'localisation : erreurs, priorité GPS, retour de veille, permissions, IP, drift et override', true]);
 // Retour rapide sur la file réseau : GPS remplacé, lieux et reprise HTTP 429 avant les longs parcours.
-const FIRST = ['e2e81-live-route.js', 'e2e78-tyre-intelligence.js', 'e2e67-controls-safety.js', 'test_weather_requests.js', 'test_gps_requests.js', 'e2e33.js', 'e2e30.js', 'e2e44-place.js', 'e2e40-network.js'];
+const FIRST = ['e2e166-veille.js', 'e2e78-tyre-intelligence.js', 'e2e67-controls-safety.js', 'test_weather_requests.js', 'test_gps_requests.js', 'e2e33.js', 'e2e30.js', 'e2e44-place.js', 'e2e40-network.js'];
 SUITE.sort((a, b) => (FIRST.includes(a[0]) ? FIRST.indexOf(a[0]) : FIRST.length) - (FIRST.includes(b[0]) ? FIRST.indexOf(b[0]) : FIRST.length));
 
 SUITE.push(['test_road_intelligence.js', 'route : géométrie, sens, progression, validité, dédoublonnage et alertes', false],
@@ -99,7 +99,7 @@ SUITE.push(['test_f1_pure.js', 'F1 Pure : six moteurs prudents, sans invention n
   ['e2e70-f1-pure.js', 'F1 Pure : modules OFF par défaut, activation et rechargement PC/iPhone', true]);
 SUITE.push(['test_garage.js', 'Garage : fiches techniques canoniques, relevés, plans hiver, sources et invariants', false],
   ['e2e71-garage.js', 'Garage : navigation 7 onglets, données véhicules et état, réglages, reload et offline PC/iPhone', true]);
-SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : sept onglets (dont Live), détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
+SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : sept onglets (dont Veille), détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
 SUITE.push(['e2e73-weekly-login.js', 'sécurité iPhone/PC : session 7 jours en IndexedDB, révocation, expiration et refus', true]);
 SUITE.push(['test_route_radar.js', 'Route Radar : points réels, ETA, couverture, fraîcheur et absence de mutation', false],
   ['e2e80-route-radar.js', 'Route Radar PC/iPhone : points météo, replis, annulation, offline, focus et zéro nouvelle requête', true]);
@@ -119,9 +119,10 @@ SUITE.push(['test_journey_replay.js', 'Journey Replay : prévisions archivées, 
 SUITE.push(['e2e80-journey-replay.js', 'Journey Replay : avant/après, pause, réduction du mouvement, annulations, DOM stable et iPhone/PC', true]);
 SUITE.push(['test_mission_control.js', 'Mission Control : projection canonique, provenance, absence, hors-ligne et absence de mutation', false]);
 SUITE.push(['test_ux_mobile.js', 'UX mobile lot 1 : aucun texte sous 11 px, bandeau LIVE compact, cibles 44 pt et libellés', false]);
-SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false],
-  ['e2e81-live-route.js', 'Onglet Live PC/iPhone (après Trajet) : vraie carte, simulation, GPS, reprise, focus, thèmes et nettoyage', true]);
-SUITE.push(['e2e164-live-3d.js', 'Live 3D PC/iPhone : Embarquée, Hélico, Ensemble sur three.js signé, étiquettes hors encarts, 320 px, libération GPU et repli 2D si SRI refusée', true]);
+SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false]);
+// 08/12/2026 : l'onglet Live affiche l'écran de veille météo ; e2e81 (cockpit Live) et e2e164 (Live 3D) couvraient la vue retirée.
+SUITE.push(['test_veille.js', 'Écran de veille : moment de la journée, scène du ciel, pluie à 2 h, fraîcheur et courbe 12 h (cœur pur)', false],
+  ['e2e166-veille.js', 'Écran de veille PC/iPhone : onglet Veille, même température que Météo, position du PC, mise à jour toute seule, fond animé et animation réduite, ancienne vue jamais chargée, aucun lieu, 320 px', true]);
 SUITE.push(['test_bulletin.js', 'Bulletin pour l’assistant : champs fermés, validité, garde-fou lieux, chaussée = roadWet, écriture Drive limitée au dossier du bulletin, jeton interne', false],
   ['e2e165-bulletin.js', 'Bulletin pour l’assistant PC/iPhone : désactivé par défaut, un seul Google Doc réécrit, hors dossier de synchro, même niveau et chaussée que l’écran, échec visible, jamais bloquant', true]);
 SUITE.push(['test_sync_merge.js', 'fusion PC ↔ iPhone (étape 1) : journal cumulatif, relevés additifs, réglages par chemin sans arbitrage d’horloge, état de l’appareil jamais importé', false]);
