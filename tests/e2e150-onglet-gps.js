@@ -1,5 +1,5 @@
 // Onglet GPS (21/11/2026), données FICTIVES, iPhone puis PC, GPS simulé.
-// 7 onglets (Météo, Pneus, Trajet, Live, GPS, Garage, Analyse) lisibles à 414 et 375 px (cibles ≥ 44 px, aucun libellé coupé) ;
+// 7 onglets (Météo, Pneus, Trajet, Veille (ex-Live), GPS, Garage, Analyse) lisibles à 414 et 375 px (cibles ≥ 44 px, aucun libellé coupé) ;
 // SANS trajet : onglet GPS → choix de la voiture → « Rouler sans destination » → cockpit EN DIRECT ;
 // AVEC trajet : onglet GPS → carte du trajet → « Démarrer » → cockpit sur CE trajet ; l'onglet Trajet n'a plus de bouton
 // EN DIRECT ; raccourcis 1 à 6 et retour arrière.
@@ -8,7 +8,7 @@ const path = require('path');
 const { session, BR, errors } = require('./lib/context-session');
 let fail = 0; const rows = [], check = (n, ok, d) => { rows.push((ok ? '✅ ' : '❌ ') + n + (ok || !d ? '' : ' · ' + String(d).slice(0, 700))); if (!ok) fail++; };
 const PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const LABELS = ['Météo', 'Pneus', 'Trajet', 'Live', 'GPS', 'Garage', 'Analyse'];
+const LABELS = ['Météo', 'Pneus', 'Trajet', 'Veille', 'GPS', 'Garage', 'Analyse'];
 const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]')].map(b => { const r = b.getBoundingClientRect();
   return { v: b.dataset.v, text: b.textContent.replace(/\s+/g, ' ').trim().replace(/^\S+\s/, ''), key: b.getAttribute('aria-keyshortcuts'), w: Math.round(r.width), h: Math.round(r.height), clip: b.scrollWidth > b.clientWidth + 1 }; }));
 async function run(b, dev) {
