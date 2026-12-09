@@ -118,11 +118,25 @@ const VeillePure = (() => {
     return 'À ' + hh(row.t).replace(':00', ' h').replace(/^0/, '') + ' : ' + (fin(row.T) ? fr1(row.T) + ' °C' : 'température inconnue') + (wxName ? ', ' + wxName.toLowerCase() : '') +
       (wetP(row.P) ? ', ' + fr1(row.P) + ' mm/h' : '') + (lvName ? '. Route : ' + lvName.toLowerCase() + '.' : '.');
   }
+  // Prévision du trajet (09/12/2026) : points du parcours dans l'ordre ({ t, T, P, code, wx }, prévision horaire au passage) et
+  // résumé du moteur (summarize : Tmin, TrMin, Pmax, visMin). Aucun nom de lieu : heures et valeurs seulement.
+  function tripForecast(pts, sum, dep, arr) {
+    const list = (Array.isArray(pts) ? pts : []).filter(x => x && (fin(x.T) || fin(x.P)));
+    if (!list.length) return null;
+    const line = (lab, at, x) => lab + (at ? ' (' + at + ')' : '') + ' : ' + (fin(x.T) ? fr1(x.T) + ' °C' : 'température inconnue') + (x.wx ? ', ' + String(x.wx).toLowerCase() : '') + (wetP(x.P) ? ', ' + fr1(x.P) + ' mm/h' : '');
+    const a = list[0], b = list[list.length - 1], rows = list.length > 1 ? [line('Au départ', hh(dep) || hh(a.t), a), line('À l’arrivée', hh(arr) || hh(b.t), b)] : [line('Sur le trajet', hh(dep) || hh(a.t), a)];
+    const v = sum || {}, parts = [];
+    if (fin(v.Tmin)) parts.push('mini ' + fr1(v.Tmin) + ' °C');
+    if (fin(v.TrMin)) parts.push('chaussée ' + fr1(v.TrMin) + ' °C');
+    if (wetP(v.Pmax)) parts.push('pluie jusqu’à ' + fr1(v.Pmax) + ' mm/h');
+    if (fin(v.visMin) && v.visMin < 1000) parts.push('brouillard ' + Math.round(v.visMin) + ' m');
+    return { rows, route: parts.length ? 'Sur le parcours : ' + parts.join(' · ') : '' };
+  }
   // Ruban du temps : 12 heures (la première = maintenant), barre de pluie proportionnelle, niveau du moteur par heure.
   function ribbon(timeline) {
     const rows = (Array.isArray(timeline) ? timeline : []).slice(0, 12), max = Math.max(2.5, ...rows.map(r => fin(r.P) ? r.P : 0));
     return rows.map((r, i) => ({ i, t: r.t, label: i ? String(r.hh || hh(r.t)).slice(0, 2).replace(/^0/, '') + ' h' : 'Maint.', T: fin(r.T) ? r.T : null, P: fin(r.P) ? r.P : null,
       bar: wetP(r.P) ? Math.max(0.12, Math.min(1, r.P / max)) : 0, lv: Number.isInteger(r.lv) ? Math.max(0, Math.min(3, r.lv)) : null, code: fin(r.code) ? r.code : null }));
   }
-  return Object.freeze({ phase, scene, rain, freshness, arc, ring, hourRing, departAdvice, lights, stations, sentence, hourSentence, ribbon, fr1 });
+  return Object.freeze({ phase, scene, rain, freshness, arc, ring, hourRing, departAdvice, lights, stations, sentence, hourSentence, tripForecast, ribbon, fr1 });
 })();

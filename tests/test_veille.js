@@ -98,6 +98,15 @@ check('phrase du moment et de l’heure choisie : conseil d’abord, niveau du m
   assert.equal(V.hourSentence({ t: '2026-12-08T10:00', T: 8.1, P: 3.2 }, 'Pluie modérée', 'PRUDENCE'), 'À 10 h : 8,1 °C, pluie modérée, 3,2 mm/h. Route : prudence.');
   assert.equal(V.hourSentence({ t: '2026-12-08T09:00', T: -0.4, P: 0 }, '', ''), 'À 9 h : −0,4 °C.');
 });
+check('prévision du trajet : départ, arrivée, parcours ; un seul point ; rien sans donnée ; aucun lieu', () => {
+  const pts = [{ t: '2026-12-08T16:00', T: 7.6, P: 0, code: 3, wx: 'Couvert' }, { t: '2026-12-08T16:00', T: 7.2, P: 0.4 }, { t: '2026-12-08T17:00', T: 6.4, P: 3.3, code: 63, wx: 'Pluie modérée' }];
+  const f = V.tripForecast(pts, { Tmin: 6.1, TrMin: 5.2, Pmax: 3.3, visMin: 800 }, '2026-12-08T16:00', '2026-12-08T16:40');
+  same(f.rows, ['Au départ (16:00) : 7,6 °C, couvert', 'À l’arrivée (16:40) : 6,4 °C, pluie modérée, 3,3 mm/h']);
+  assert.equal(f.route, 'Sur le parcours : mini 6,1 °C · chaussée 5,2 °C · pluie jusqu’à 3,3 mm/h · brouillard 800 m');
+  same(V.tripForecast([pts[0]], null, '2026-12-08T16:00').rows, ['Sur le trajet (16:00) : 7,6 °C, couvert']);
+  assert.equal(V.tripForecast([pts[0]], {}, '2026-12-08T16:00').route, '');
+  assert.equal(V.tripForecast([], {}, '2026-12-08T16:00'), null); assert.equal(V.tripForecast([{ t: 'x', T: null, P: null }]), null);
+});
 check('ruban du temps : 12 heures, « Maint. » d’abord, barre de pluie et niveau bornés, trous respectés', () => {
   const tl = [-1.4, -2, -1, 0.5, 2, null, 4, 5, 6, 6, 5, 4, 3].map((T, i) => ({ t: '2026-12-08T' + String(6 + i).padStart(2, '0') + ':00', hh: String(6 + i).padStart(2, '0') + ':00', T, P: i === 8 ? 0.6 : 0, lv: i === 1 ? 7 : i === 2 ? 2 : undefined, code: 3 }));
   const r = V.ribbon(tl);
