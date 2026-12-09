@@ -1,8 +1,8 @@
 // Écran de veille météo (08/12/2026) · vraie app, onglet « Veille » (ex-Live, identifiant de vue « live »). Données FICTIVES :
 // météo de démonstration, lieux de test, position simulée. Chromium : profil PC ; WebKit (moteur de Safari) : profil iPhone.
-// Dix contrôles : onglet renommé, même température que Météo, position de ce PC, mise à jour automatique sans geste, fraîcheur,
-// pluie à 2 h et courbe 12 h, fond animé (et coupé si l'animation réduite est demandée), ancienne retransmission jamais chargée,
-// aucun nom de lieu de trajet dans la carte départ, mise en page sans défilement horizontal, aucune erreur de page.
+// Douze contrôles : onglet renommé, même température que Météo, position de ce PC, mise à jour automatique sans geste, fraîcheur,
+// horloge-pluie et ruban 12 h, ruban du temps (heure choisie puis retour seul), lecture à 3 m, fond animé (et coupé si l'animation réduite est demandée), ancienne retransmission jamais chargée,
+// aucun nom de lieu de trajet dans la grille de départ ni la phrase, mise en page sans défilement horizontal, aucune erreur de page.
 'use strict';
 const { session, BR, errors } = require('./lib/context-session');
 const AT = '2026-11-03T06:00:00+01:00';
@@ -36,9 +36,9 @@ const norm = s => String(s || '').replace(/−/g, '-').replace(/\s+/g, ' ').trim
     await p.clock.runFor(11 * 60e3); await s.settle(8);
     const clk1 = await p.locator('#veille [data-vl=clock]').innerText(), fresh2 = norm(await p.locator('#veille [data-vl=fresh]').innerText());
     expect('mise à jour toute seule : horloge, nouvelle requête météo, fraîcheur renouvelée', clk1 !== clk0 && s.S.calls > c0 && /^Mis à jour à/.test(fresh2) && fresh2 !== fresh1, JSON.stringify({ clk0, clk1, c0, c1: s.S.calls, fresh1, fresh2 }));
-    // 5. Pluie à 2 h (8 barres de 15 min) et courbe 12 h dessinée
-    const rain = await p.evaluate(() => ({ title: $('#veille [data-vl=rainTitle]').textContent, bars: document.querySelectorAll('#veille [data-vl=bars] i').length, path: !!$('#veille [data-vl=fig] svg path'), labels: document.querySelectorAll('#veille [data-vl=fig] text').length }));
-    expect('pluie des 2 prochaines heures et courbe des 12 heures', /^(Pluie|Neige)/.test(rain.title) && (rain.bars === 8 || /indisponible/.test(rain.title)) && rain.path && rain.labels >= 6, JSON.stringify(rain));
+    // 5. Horloge-pluie (8 arcs de 15 min autour de l'heure) et ruban des 12 heures
+    const rain = await p.evaluate(() => ({ title: $('#veille [data-vl=rainTitle]').textContent, arcs: document.querySelectorAll('#veille [data-vl=dial] path').length, hours: document.querySelectorAll('#veille [data-act=veille-hour]').length, first: ($('#veille [data-act=veille-hour]') || {}).textContent, sent: $('#veille [data-vl=sentence]').textContent }));
+    expect('horloge-pluie (radar 2 h) et ruban des 12 heures', /^(Pluie|Neige|Radar)/.test(rain.title) && (rain.arcs === 8 || /indisponible/.test(rain.title)) && rain.hours === 12 && /^Maint\./.test(rain.first) && rain.sent.length > 10, JSON.stringify(rain));
     // 6. Fond animé selon la météo (scénario pluie), sur transformations et opacité seulement
     const sky = await p.evaluate(() => { const r = $('#veille'); const an = r.getAnimations({ subtree: true }).filter(a => a.animationName); return { scene: r.dataset.scene, phase: r.dataset.phase, n: an.length, names: [...new Set(an.map(a => a.animationName))] }; });
     expect('fond animé selon la météo', ['rain', 'snow', 'cloudy', 'fog', 'clear'].includes(sky.scene) && sky.n > 0 && sky.names.every(x => /^vl(Drift|Fall|Twinkle|Sway)$/.test(x)), JSON.stringify(sky));
@@ -51,16 +51,28 @@ const norm = s => String(s || '').replace(/−/g, '-').replace(/\s+/g, ' ').trim
     const old = await p.evaluate(() => ({ bx: !!document.querySelector('#secLive .bx'), cockpit: !!document.getElementById('garageLiveRoute'), three: typeof THREE !== 'undefined' }));
     expect('ancienne vue Live jamais rendue ni chargée', !old.bx && !old.cockpit && !old.three && !requested.some(u => /vendor\/three\//.test(u)), JSON.stringify(old));
     // 9. Carte « Prochain départ » : heure et niveau seulement, jamais de lieu
-    const dep = norm(await p.evaluate(() => $('#veille [data-vl=dep]').textContent + ' ' + $('#veille [data-vl=depWhy]').textContent));
+    const dep = norm(await p.evaluate(() => $('#veille [data-vl=dep]').textContent + ' ' + $('#veille [data-vl=depWhy]').textContent + ' ' + $('#veille [data-vl=advice]').textContent + ' ' + $('#veille [data-vl=sentence]').textContent));
     const names = await p.evaluate(() => [...(S.locs || []), ...(S.customs || [])].map(l => l && l.name).filter(x => x && x.length >= 3));
     expect('carte départ sans aucun nom de lieu', dep.length > 0 && !names.some(x => dep.includes(x)) && !/→/.test(dep), JSON.stringify({ dep, names }));
+    // 11. Ruban du temps : une heure choisie recale l'horloge, la phrase et l'anneau, puis retour seul à maintenant après 1 min
+    await p.locator('#veille [data-act=veille-hour][data-i="3"]').click(); await s.settle(2);
+    const fut = await p.evaluate(() => ({ clock: $('#veille [data-vl=clock]').textContent, pill: $('#veille [data-vl=pill]').textContent, sent: $('#veille [data-vl=sentence]').textContent, pressed: $('#veille [data-act=veille-hour][data-i="3"]').getAttribute('aria-pressed'), legend: $('#veille [data-vl=legend]').textContent }));
+    await p.clock.runFor(61e3); await s.settle(3);
+    const back = await p.evaluate(() => ({ pill: $('#veille [data-vl=pill]').textContent, sent: $('#veille [data-vl=sentence]').textContent, pressed: $('#veille [data-act=veille-hour][data-i="0"]').getAttribute('aria-pressed') }));
+    expect('ruban du temps : heure choisie puis retour automatique à maintenant', /^\d{2}:00$/.test(fut.clock) && fut.pill === 'PRÉVISION' && /^À \d{1,2} h : /.test(fut.sent) && fut.pressed === 'true' && /prévision horaire/.test(fut.legend) && back.pill === '' && !/^À \d/.test(back.sent) && back.pressed === 'true', JSON.stringify({ fut, back }));
+    // 12. Lecture à 3 m : détails masqués (ruban, stations, mesures), phrase et température gardées ; réversible
+    await p.locator('#veille [data-act=veille-far]').click(); await s.settle(2);
+    const far = await p.evaluate(() => ({ cls: $('#veille').classList.contains('far'), ribbon: !!$('#veille [data-vl=ribbon]').offsetParent, sent: !!$('#veille [data-vl=sentence]').offsetParent, temp: !!$('#veille [data-vl=temp]').offsetParent, pressed: $('#veille [data-act=veille-far]').getAttribute('aria-pressed') }));
+    await p.locator('#veille [data-act=veille-far]').click(); await s.settle(2);
+    const near = await p.evaluate(() => ({ cls: $('#veille').classList.contains('far'), ribbon: !!$('#veille [data-vl=ribbon]').offsetParent }));
+    expect('lecture à 3 m : vue épurée puis vue complète', far.cls && !far.ribbon && far.sent && far.temp && far.pressed === 'true' && !near.cls && near.ribbon, JSON.stringify({ far, near }));
     // 10. Mise en page : aucun défilement horizontal (largeur réelle, puis 320 px), commandes de 44 px au moins, aucune erreur
-    const lay = async () => p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, small: [...document.querySelectorAll('#veille .vl-tools button')].filter(x => x.getBoundingClientRect().height < 44).length }));
+    const lay = async () => p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, small: [...document.querySelectorAll('#veille .vl-tools button, #veille .vl-ribbon button')].filter(x => x.getBoundingClientRect().height < 44).length }));
     const l1 = await lay(); await p.setViewportSize({ width: 320, height: 640 }); await s.settle(2); const l2 = await lay();
     const csp = await p.evaluate(() => window.__csp || []);
     expect('aucun défilement horizontal (largeur réelle et 320 px), cibles ≥ 44 px, aucune erreur ni violation CSP', l1.sw <= l1.cw && l2.sw <= l2.cw && !l1.small && !l2.small && !errors.length && !csp.length, JSON.stringify({ l1, l2, errors, csp }));
     await s.c.close();
   } finally { await b.close(); }
-  console.log(`\n${n}/10 contrôle(s) conforme(s) · ${findings.length} écart(s)`);
-  if (findings.length || n !== 10) { console.log('ÉCARTS :\n- ' + findings.join('\n- ')); process.exit(1); }
+  console.log(`\n${n}/12 contrôle(s) conforme(s) · ${findings.length} écart(s)`);
+  if (findings.length || n !== 12) { console.log('ÉCARTS :\n- ' + findings.join('\n- ')); process.exit(1); }
 })().catch(e => { console.error('❌ ' + (e && e.stack || e)); if (findings.length) console.log('ÉCARTS :\n- ' + findings.join('\n- ')); process.exit(1); });

@@ -607,6 +607,14 @@
     "suite": "e2e166-veille.js",
     "result": "met l’écran de veille météo en plein écran ou en sort ; en plein écran, les commandes disparaissent après 4 s sans mouvement"
   },
+  "veille-far": {
+    "suite": "e2e166-veille.js",
+    "result": "bascule l’écran de veille en lecture à 3 m (phrase, heure, température et grille de départ seules, en grand) ou revient à la vue complète ; non mémorisé"
+  },
+  "veille-hour": {
+    "suite": "e2e166-veille.js",
+    "result": "affiche l’heure choisie du ruban du temps (ciel, anneau, température et phrase de cette heure), puis revient seul à maintenant après 1 min"
+  },
   "veille-wake": {
     "suite": "e2e166-veille.js",
     "result": "garde l’écran allumé tant que l’onglet Veille est affiché (Screen Wake Lock, sur demande seulement, jamais mémorisé) ou rend le verrou"

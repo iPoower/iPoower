@@ -1,10 +1,11 @@
 // Écran de veille météo (08/12/2026) : cœur pur VeillePure. Moment de la journée, scène du ciel, pluie à 2 h (nowcast du moteur),
-// libellé de fraîcheur et courbe 12 h. Aucune donnée réelle : heures et valeurs fictives.
+// libellé de fraîcheur ; Veille 2.0 : anneau, conseil de départ, feux, stations, phrases et ruban du temps. Aucune donnée réelle : heures et valeurs fictives.
 'use strict';
 const path = require('node:path'), fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 let n = 0; const check = (label, fn) => { fn(); n++; console.log('✅ ' + label); };
 const ctx = { Object, Array, String, Number, Date, Math, Set, JSON }; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../src/app/veille-core.js'), 'utf8') + ';this.V=VeillePure;', ctx);
+const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));   // objets créés dans un autre contexte (vm)
 const V = ctx.V, SR = '2026-12-08T08:30', SS = '2026-12-08T16:55';
 
 check('moment de la journée : nuit, aube, jour, crépuscule autour du lever et du coucher', () => {
@@ -49,14 +50,60 @@ check('fraîcheur : à jour avec prochaine échéance, cache, hors ligne, aucune
   assert.equal(V.freshness({ fetchedAt: null, nowMs: now }).late, true);
   assert.equal(V.freshness({ fetchedAt: t0, nowMs: t0 + 5 * 60e3, everyMs: 5 * 60e3, mode: 'LIVE', fresh: true }).text, 'Mis à jour à 06:22 · actualisation en cours');
 });
-check('courbe 12 h : trous respectés, ligne 0 °C seulement si elle est franchie, étiquettes', () => {
-  const tl = [-1.4, -2, -1, 0.5, 2, null, 4, 5, 6, 6, 5, 4, 3].map((T, i) => ({ t: '2026-12-08T' + String(6 + i).padStart(2, '0') + ':00', hh: String(6 + i).padStart(2, '0') + ':00', T, P: i === 8 ? 0.6 : 0 }));
-  const c = V.curve(tl, 900, 140);
-  assert.equal((c.d.match(/M/g) || []).length, 2);   // coupure au trou
-  assert.ok(c.zero != null); assert.equal(c.points.length, 13); assert.equal(c.points[0].hh, 'maint.'); assert.equal(c.points[2].hh, '08h');
-  assert.equal(c.points.filter(p => p.bar > 0).length, 1); assert.equal(c.points[5].y, null);
-  assert.equal(V.curve(tl.map(r => ({ ...r, T: r.T == null ? null : r.T + 10 })), 900, 140).zero, null);
-  assert.equal(V.curve([], 900, 140), null); assert.equal(V.curve(tl, 0, 140), null);
+check('horloge-pluie : 8 arcs de 15 min, maintenant et départ à leur angle, rien hors fenêtre', () => {
+  const nc = { slots: slots([0, 0, 0.3, 1.2, 0.8, 0, 0, 0]).map((x, i) => i === 4 ? { ...x, S: 0.2 } : x), snow: false };
+  const r = V.ring(nc, '2026-12-08T06:22', '2026-12-08T07:15');
+  assert.equal(r.segs.length, 8); assert.equal(r.segs.filter(x => x.wet).length, 3); assert.equal(r.segs[4].snow, true);
+  assert.equal(r.segs[0].a0, 3); assert.equal(r.segs[7].a1, 357);
+  assert.ok(Math.abs(r.now - 7 / 120 * 360) < 1e-9); assert.ok(Math.abs(r.dep - 60 / 120 * 360) < 1e-9);
+  assert.equal(V.ring(nc, '2026-12-08T06:22', '2026-12-08T09:30').dep, null);   // départ au-delà des 2 h : pas de point
+  assert.equal(V.ring(null, '2026-12-08T06:22').available, false);
+  assert.match(V.arc(280, 280, 214, 0, 90), /^M280\.0 66\.0 A214 214 0 0 1 494\.0 280\.0$/);
+  const tl = [0, 0.4, 2, 0].map((P, i) => ({ t: '2026-12-08T' + String(7 + i).padStart(2, '0') + ':00', P }));
+  const h = V.hourRing(tl, 1); assert.equal(h.available, true); same(h.segs.map(x => x.wet), [true, true, true, true, true, true, true, true]);
+  assert.equal(V.hourRing(tl, 3).available, false);   // pas d'heure suivante : anneau incomplet, signalé
+});
+check('conseil de départ : partir avant la pluie, attendre l’accalmie, sec, rien hors fenêtre ou sans donnée', () => {
+  const nc = Ps => ({ slots: slots(Ps), snow: false });
+  same(V.departAdvice(nc([0, 0, 0.3, 1.2, 0.8, 0, 0, 0]), '2026-12-08T07:00'), { kind: 'early', at: '06:45', text: 'Pour rester au sec, pars avant 06:45 : la pluie arrive à ce moment-là.' });
+  assert.equal(V.departAdvice(nc([0.6, 0.8, 0.3, 0, 0, 0, 0, 0]), '2026-12-08T06:35').text, 'Pluie à ton départ ; elle cesse vers 07:00 si tu peux attendre.');
+  assert.equal(V.departAdvice(nc([0.6, 0.8, 0.3, 0.3, 0.4, 0.5, 0.2, 0.3]), '2026-12-08T06:35').kind, 'wet');
+  assert.equal(V.departAdvice(nc([0, 0, 0, 0, 0, 0.5, 0, 0]), '2026-12-08T06:20').text, 'Sec à ton départ ; pluie attendue vers 07:30.');
+  assert.equal(V.departAdvice(nc([0, 0, 0, 0, 0, 0, 0, 0]), '2026-12-08T06:20').text, 'Sec à ton départ.');
+  assert.equal(V.departAdvice({ slots: slots([0, 0, 0.5, 0, 0, 0, 0, 0]), snow: true }, '2026-12-08T06:50').text, 'Pour rester au sec, pars avant 06:45 : la neige arrive à ce moment-là.');
+  assert.equal(V.departAdvice(nc([0, 0, 0, 0, 0, 0, 0, 0]), '2026-12-08T09:00'), null);
+  assert.equal(V.departAdvice(nc([0, null, 0, 0, 0, 0, 0, 0]), '2026-12-08T06:35'), null);
+  assert.equal(V.departAdvice(null, '2026-12-08T06:35'), null);
+});
+check('feux de départ : un de plus toutes les 10 min sur les 50 dernières, tous en route', () => {
+  same([120, 51, 50, 45, 35, 12, 9, 0, -3].map(m => V.lights(m, false)), [0, 0, 0, 1, 2, 4, 5, 5, 5]);
+  assert.equal(V.lights(null, true), 5); assert.equal(V.lights(null, false), 0);
+});
+check('mesuré autour : 3 stations les plus proches, < 35 km, mesure de moins de 100 min, aucune invention', () => {
+  const now = Date.parse('2026-12-08T06:30:00Z'), at = m => new Date(now - m * 60e3).toISOString();
+  const list = { A: { id: 'A', name: 'Station test A', lat: 48.90, lon: 2.35, last: { T: 3.2, t: at(5) } }, B: { id: 'B', name: 'Station test B', lat: 48.70, lon: 2.35, last: { T: 2.1, t: at(20) } },
+    C: { id: 'C', name: 'Station test C', lat: 49.40, lon: 2.35, last: { T: 1, t: at(5) } }, D: { id: 'D', name: 'Station test D', lat: 48.86, lon: 2.36, last: { T: 4, t: at(140) } },
+    E: { id: 'E', name: 'Station test E', lat: 48.85, lon: 2.40, last: { T: null, t: at(5) } }, F: { id: 'F', name: 'Station test F', lat: 48.84, lon: 2.30, last: { T: 2.6, t: at(2) } } };
+  const r = V.stations(list, { lat: 48.85, lon: 2.35 }, now, 3);
+  same(r.map(x => x.id), ['F', 'A', 'B']); assert.equal(r[1].ageMin, 5); assert.ok(Math.abs(r[1].km - 5.56) < 0.05);
+  same(V.stations(list, null, now), []); same(V.stations(null, { lat: 48.85, lon: 2.35 }, now), []);
+});
+check('phrase du moment et de l’heure choisie : conseil d’abord, niveau du moteur, gel sans doublon', () => {
+  const rnDry = V.rain({ slots: slots([0, 0, 0, 0, 0, 0, 0, 0]), nowWet: false, snow: false });
+  assert.equal(V.sentence({ rn: rnDry }), 'Pas de pluie dans les 2 prochaines heures.');
+  assert.equal(V.sentence({ rn: rnDry, advice: { text: 'Sec à ton départ.' }, trip: { hh: '07:40', name: 'VIGILANCE', why: 'chaussée 0,4 °C vers 07:40 (gel possible)' }, frost: 'Gel : chaussée proche de 0 °C' }),
+    'Sec à ton départ. Départ 07:40 : vigilance, chaussée 0,4 °C vers 07:40 (gel possible).');
+  assert.equal(V.sentence({ rn: V.rain(null), frost: 'Gel possible' }), 'Gel possible');
+  assert.equal(V.sentence({}), 'Rien de particulier à signaler pour le moment.');
+  assert.equal(V.hourSentence({ t: '2026-12-08T10:00', T: 8.1, P: 3.2 }, 'Pluie modérée', 'PRUDENCE'), 'À 10 h : 8,1 °C, pluie modérée, 3,2 mm/h. Route : prudence.');
+  assert.equal(V.hourSentence({ t: '2026-12-08T09:00', T: -0.4, P: 0 }, '', ''), 'À 9 h : −0,4 °C.');
+});
+check('ruban du temps : 12 heures, « Maint. » d’abord, barre de pluie et niveau bornés, trous respectés', () => {
+  const tl = [-1.4, -2, -1, 0.5, 2, null, 4, 5, 6, 6, 5, 4, 3].map((T, i) => ({ t: '2026-12-08T' + String(6 + i).padStart(2, '0') + ':00', hh: String(6 + i).padStart(2, '0') + ':00', T, P: i === 8 ? 0.6 : 0, lv: i === 1 ? 7 : i === 2 ? 2 : undefined, code: 3 }));
+  const r = V.ribbon(tl);
+  assert.equal(r.length, 12); assert.equal(r[0].label, 'Maint.'); assert.equal(r[3].label, '9 h'); assert.equal(r[11].label, '17 h');
+  assert.equal(r[5].T, null); assert.equal(r.filter(x => x.bar > 0).length, 1); assert.equal(r[1].lv, 3); assert.equal(r[2].lv, 2); assert.equal(r[4].lv, null);
+  same(V.ribbon(null), []);
 });
 check('nombre français : virgule et vrai signe moins', () => { assert.equal(V.fr1(-1.44), '−1,4'); assert.equal(V.fr1(3), '3,0'); });
 console.log(`${n}/${n} contrôles OK`);

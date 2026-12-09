@@ -15,15 +15,26 @@ toucher.
   ce clic.
 - **Fraîcheur.** L'heure de la dernière réception et la prochaine échéance (« Mis à jour à 06:22 · prochaine vers 06:27 »).
   L'anneau devient ambre si les données sont en cache, hors ligne ou trop anciennes.
+- **Horloge-pluie (Veille 2.0, 09/12/2026).** L'heure au centre d'un anneau qui représente les 2 prochaines heures de pluie :
+  8 arcs de 15 minutes, la résolution réelle du nowcast. Couleur et épaisseur suivent l'intensité ; la neige est blanche. Un
+  trait marque « maintenant » et un point marque l'heure du prochain départ quand elle tombe dans la fenêtre.
+- **En une phrase.** Le conseil tiré du nowcast d'abord (« Pour rester au sec, pars avant 07:30 », « elle cesse vers 08:15 si
+  tu peux attendre », « Sec à ton départ »), puis le niveau du trajet (`tripRisk`) et la règle gel si elle alerte. Aucun conseil
+  si le départ est hors des 2 h couvertes ou si la donnée du quart d'heure manque.
 - **Conditions actuelles.** Ciel, température, ressenti, vent, humidité et visibilité. La température est exactement celle de
   Météo, car le snapshot `WeatherWatch` est le même que celui de la Station.
-- **Route ici, maintenant.** Température de chaussée estimée et niveau du moteur Météo. Le motif est la règle gel quand elle
-  alerte. Sinon, si la route est en alerte pour une autre cause, c'est le titre de Météo. Aucun calcul propre à l'écran.
-- **Prochain départ.** Heure, niveau `tripRisk`, état de chaussée `tripRoadState` et minimum prévu sur le trajet. Aucun lieu ni
-  itinéraire n'est affiché.
-- **Pluie dans les 2 prochaines heures.** Huit pas de 15 minutes, tirés du nowcast du moteur.
-- **Les 12 prochaines heures.** Courbe de température, ligne 0 °C quand elle est franchie et barres de pluie. Les trous de
-  données coupent la courbe : rien n'est inventé.
+- **Grille de départ.** Cinq feux : un de plus toutes les 10 minutes dans les 50 dernières minutes avant le départ, tous
+  allumés une fois en route. La couleur et le verdict sont le niveau `tripRisk` ; viennent ensuite le motif, l'état de chaussée
+  `tripRoadState` et la préparation (`tripPrepTips`, par exemple le dégivrage). Aucun lieu ni itinéraire n'est affiché.
+  Sans départ prévu, la carte montre la route ici et maintenant (chaussée estimée et niveau du moteur Météo).
+- **Mesuré autour.** Les 3 stations du relais (`obs.json`) les plus proches, à moins de 35 km et mesurées depuis moins de
+  100 minutes, comme la règle de recalage du moteur. Quand le moteur a recalé la prévision sur la plus proche, l'écart
+  « mesuré − prévu » est affiché. Relais en retard ou aucune station : le texte le dit, rien n'est extrapolé.
+- **Ruban du temps.** Les 12 prochaines heures (température, barre de pluie, pastille du niveau). Un clic sur une heure
+  recale le ciel, l'anneau (prévision horaire, signalée « PRÉVISION »), la température et la phrase sur ce moment. L'écran
+  revient seul à maintenant après 1 minute, pour qu'un écran oublié ne reste pas sur une heure future.
+- **Lecture à 3 m.** Bouton qui ne garde que l'horloge-pluie, la phrase, la température et la grille de départ, en grand.
+  Non mémorisé.
 
 ## Mise à jour
 
@@ -46,12 +57,14 @@ Après une mise en veille de Windows, la reprise de l'onglet relance le contrôl
 ## Commandes
 
 - **Plein écran.** API Fullscreen. En plein écran, les commandes disparaissent après 4 s sans mouvement de souris.
+- **Lecture à 3 m / Vue complète.** Bascule de la vue épurée (voir plus haut).
 - **Garder l'écran allumé.** Screen Wake Lock, seulement sur demande. Le navigateur rend le verrou quand l'onglet est masqué ;
   il est repris au retour s'il avait été demandé. Il est rendu en quittant l'onglet et n'est jamais mémorisé.
 
 ## Code
 
-- `src/app/veille-core.js` (`VeillePure`) : module pur (moment de la journée, scène, pluie à 2 h, fraîcheur, courbe).
+- `src/app/veille-core.js` (`VeillePure`) : module pur (moment de la journée, scène, pluie à 2 h, fraîcheur, anneau, conseil de
+  départ, feux, stations, phrases, ruban du temps).
 - `src/app/veille-view.js` : vue de l'onglet (`renderLive`), ciel SVG, commandes.
 - L'ancien cockpit et la retransmission Live (`live-route-view.js`, `live-broadcast-*`, `live-world-*`, three.js) ne sont plus
   rendus ni chargés. Leur retrait du code et des fichiers sensibles (`src/shell.html`, `tools/web-assets.js`,

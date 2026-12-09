@@ -8,11 +8,13 @@
 //  - Mise à jour : cycle existant de l'app (relance météo toutes les 5 min si la page est visible, rendu à chaque minute).
 //  - Fond animé : transformations et opacité seulement, en pause onglet masqué, coupé si l'animation réduite est demandée.
 //  - Écran allumé : verrou d'écran (Screen Wake Lock) seulement sur demande, rendu en quittant l'onglet ; jamais mémorisé.
-const VEILLE = { skyKey: '', wake: null, wakeWanted: false, idleTimer: null, resizeTimer: null, entered: false };
+//  - Veille 2.0 (09/12/2026) : horloge-pluie (radar 2 h autour de l'heure), phrase du moment, grille de départ à 5 feux,
+//    stations mesurées autour (relais), ruban du temps sur 12 h (retour à maintenant après 1 min) et lecture à 3 m (session).
+const VEILLE = { skyKey: '', wake: null, wakeWanted: false, idleTimer: null, resizeTimer: null, entered: false, at: 0, atTimer: null, far: false };
 const VEILLE_SKY = { night: ['#050b1f', '#14254a'], dawn: ['#1d2b5c', '#e7906a'], day: ['#2f78c8', '#a9d3f2'], dusk: ['#2a2457', '#ef8a5c'] };
 const VEILLE_STYLE = `<style>
-#veille{--vl-soft:rgba(255,255,255,.74);--vl-line:rgba(255,255,255,.18);--vl-glass:rgba(8,18,40,.42);--vl-ice:#9fe7ff;--vl-amber:#ffb347;--vl-coral:#ff6f59;--vl-green:#7be0a6;
-  position:relative;overflow:hidden;isolation:isolate;border-radius:18px;background:#0b1a33;color:#fff;color-scheme:dark;min-height:clamp(540px,calc(100dvh - 190px),1000px);display:flex}
+#veille{--vl-soft:rgba(255,255,255,.78);--vl-line:rgba(255,255,255,.18);--vl-glass:rgba(6,12,30,.56);--vl-ice:#9fe7ff;--vl-amber:#ffb347;--vl-gold:#ffd66b;--vl-coral:#ff6f59;--vl-green:#7be0a6;
+  position:relative;overflow:hidden;isolation:isolate;border-radius:18px;background:#0b1a33;color:#fff;color-scheme:dark;min-height:clamp(560px,calc(100dvh - 190px),1000px);display:flex}
 #veille:fullscreen{border-radius:0;min-height:100vh;width:100vw}
 #veille *{box-sizing:border-box;min-width:0}
 #veille .vl-sky{position:absolute;inset:0;width:100%;height:100%;z-index:0}
@@ -28,66 +30,110 @@ const VEILLE_STYLE = `<style>
 @keyframes vlTwinkle{from{opacity:.15}to{opacity:.95}}
 @keyframes vlSway{from{transform:translateX(-6%)}to{transform:translateX(6%)}}
 #veille.paused .vl-sky *{animation-play-state:paused}
-#veille .vl-wrap{text-shadow:0 1px 3px rgba(0,0,0,.35);position:relative;z-index:1;flex:1;display:grid;grid-template-rows:auto 1fr auto auto auto;gap:clamp(8px,2vh,22px);padding:clamp(12px,2.6vh,30px) clamp(14px,4vw,56px);transition:transform 2s ease}
+#veille .vl-wrap{text-shadow:0 1px 4px rgba(0,0,0,.45);position:relative;z-index:1;flex:1;display:grid;grid-template-rows:auto 1fr auto auto;gap:clamp(10px,2vh,22px);padding:clamp(12px,2.6vh,30px) clamp(14px,3.6vw,56px);transition:transform 2s ease}
 #veille h2.vl-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
-#veille .vl-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 16px;flex-wrap:wrap}
+#veille .vl-top{display:flex;justify-content:space-between;align-items:center;gap:10px 16px;flex-wrap:wrap}
 #veille .vl-place{font-weight:600;font-size:17px}
 #veille .vl-place small{display:block;font-weight:400;color:var(--vl-soft);font-size:14px}
-#veille .vl-fresh{display:inline-flex;align-items:center;gap:10px;font-size:14px;color:var(--vl-soft);background:var(--vl-glass);border:1px solid var(--vl-line);border-radius:999px;padding:6px 14px 6px 8px;margin-top:10px}
+#veille .vl-fresh{display:inline-flex;align-items:center;gap:10px;font-size:14px;color:var(--vl-soft);background:var(--vl-glass);border:1px solid var(--vl-line);border-radius:999px;padding:6px 14px 6px 8px}
 #veille .vl-fresh svg{width:24px;height:24px;flex:none}
 #veille .vl-fresh.late{color:#fff;border-color:var(--vl-amber)}
-#veille .vl-clock{text-align:right}
-#veille .vl-clock .t{font-family:inherit;font-size:clamp(40px,min(7vw,9vh),96px);font-weight:300;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-#veille .vl-clock .d{color:var(--vl-soft);font-size:16px;margin-top:4px}
-#veille .vl-main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:end}
-#veille .vl-cond{font-size:clamp(20px,2.2vw,28px);font-weight:500}
-#veille .vl-temp{font-size:clamp(72px,min(15vw,20vh),220px);font-weight:300;line-height:1.05;letter-spacing:-.05em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#veille .vl-main{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(16px,3.4vw,48px);align-items:center}
+#veille .vl-dial{position:relative;width:clamp(260px,min(36vw,54vh),560px);aspect-ratio:1}
+#veille .vl-dial>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#veille .vl-dial text{font:600 14px system-ui,sans-serif;fill:rgba(255,255,255,.85)}
+#veille .vl-mid{position:absolute;inset:16%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
+#veille .vl-pill{font-size:12px;font-weight:700;letter-spacing:.12em;color:#141413;background:var(--vl-amber);border-radius:999px;padding:3px 10px;text-shadow:none}
+#veille .vl-clock{font-size:clamp(44px,min(8vw,10vh),108px);font-weight:600;line-height:1;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+#veille .vl-day{color:var(--vl-soft);font-size:clamp(13px,1.4vw,18px)}
+#veille .vl-rainline{font-size:clamp(14px,1.6vw,21px);font-weight:600;color:var(--vl-ice);margin-top:6px}
+#veille .vl-legend{font-size:12px;color:var(--vl-soft)}
+#veille .vl-right{display:flex;flex-direction:column;gap:clamp(10px,1.8vh,18px)}
+#veille .vl-k{font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--vl-gold)}
+#veille .vl-sent{margin:6px 0 0;font-size:clamp(18px,2vw,28px);line-height:1.3;font-weight:500}
+#veille .vl-now{display:flex;align-items:flex-end;gap:clamp(14px,2.4vw,32px);flex-wrap:wrap}
+#veille .vl-cond{font-size:15px;color:var(--vl-soft)}
+#veille .vl-temp{font-size:clamp(64px,min(10vw,15vh),150px);font-weight:300;line-height:.95;letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
 #veille .vl-temp sup{font-size:.32em;font-weight:500;vertical-align:.95em;margin-left:.04em}
-#veille .vl-facts{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--vl-soft);font-size:16px;margin-top:14px}
+#veille .vl-facts{display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:6px 22px;color:var(--vl-soft);font-size:15px;padding-bottom:6px}
 #veille .vl-facts b{color:#fff;font-weight:600;white-space:nowrap}
-#veille .vl-cards{display:grid;gap:12px}
-#veille .vl-card{background:var(--vl-glass);border:1px solid var(--vl-line);border-radius:16px;padding:14px 16px}
-#veille .vl-card h3{margin:0 0 6px;font-size:14px;font-weight:500;color:var(--vl-soft)}
-#veille .vl-card .big{font-size:26px;font-weight:600;line-height:1.15}
-#veille .vl-card p{margin:4px 0 0;font-size:15px;color:var(--vl-soft)}
-#veille .vl-lv{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;color:#10203a;vertical-align:3px;margin-left:6px}
-#veille .vl-lv.l0{background:var(--vl-green)}#veille .vl-lv.l1{background:#ffe066}#veille .vl-lv.l2{background:var(--vl-amber)}#veille .vl-lv.l3{background:var(--vl-coral);color:#fff}#veille .vl-lv.lx{background:#c9d0d6}
-#veille .vl-rain h3 b{color:#fff;font-weight:600}
-#veille .vl-bars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;align-items:end;height:clamp(30px,5.5vh,64px)}
-#veille .vl-bars i{display:block;background:linear-gradient(#bfe6ff,#5fb0ff);border-radius:6px 6px 2px 2px;min-height:3px;opacity:.9}
-#veille .vl-bars i.dry{background:rgba(255,255,255,.22)}
-#veille .vl-ticks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;font-size:13px;color:var(--vl-soft);margin-top:4px;font-variant-numeric:tabular-nums}
-#veille .vl-fig{position:relative;height:clamp(92px,14vh,160px)}
-#veille .vl-fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-#veille .vl-fig text{font-size:13px;fill:#fff}
+#veille .vl-cards{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px}
+#veille .vl-card{background:var(--vl-glass);border:1px solid var(--vl-line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+#veille .vl-card h3{margin:0;font-size:13px;font-weight:700;letter-spacing:.14em;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#veille .vl-card h3 span{font-weight:500;letter-spacing:0;color:var(--vl-soft)}
+#veille .vl-card p{margin:0;font-size:15px;color:var(--vl-soft)}
+#veille .vl-card p.adv{color:var(--vl-gold);font-weight:600}
+#veille .vl-card p:empty{display:none}
+#veille .vl-grid{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#veille .vl-lights{display:flex;gap:8px}
+#veille .vl-lights i{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(0,0,0,.35)}
+#veille .vl-lights i.on{border-color:var(--c);background:var(--c);box-shadow:0 0 14px var(--c)}
+#veille .vl-verdict{font-size:clamp(20px,2vw,28px);font-weight:800;letter-spacing:.04em}
+#veille .vl-st{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#veille .vl-st small{display:block;color:var(--vl-soft);font-size:12px}
+#veille .vl-st b{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+#veille .vl-ribbon{display:grid;grid-template-columns:repeat(12,minmax(56px,1fr));gap:8px;overflow-x:auto;padding:2px}
+#veille .vl-ribbon button{font:inherit;color:#fff;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:44px;padding:8px 4px;border-radius:14px;cursor:pointer;background:var(--vl-glass);border:2px solid var(--vl-line);touch-action:manipulation;text-shadow:inherit}
+#veille .vl-ribbon button[aria-pressed=true]{border-color:var(--vl-amber);background:rgba(255,255,255,.18)}
+#veille .vl-ribbon .h{font-size:13px;color:var(--vl-soft)}
+#veille .vl-ribbon .t{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+#veille .vl-ribbon .b{display:flex;align-items:flex-end;justify-content:center;height:26px;width:100%}
+#veille .vl-ribbon .b i{display:block;width:12px;border-radius:4px;background:#5fb0ff}
+#veille .vl-ribbon .b i.dry{height:2px;background:rgba(255,255,255,.25)}
+#veille .vl-ribbon .d{width:10px;height:10px;border-radius:50%}
+#veille .c0{--c:var(--vl-green);color:var(--vl-green)}#veille .c1{--c:#ffe066;color:#ffe066}#veille .c2{--c:var(--vl-amber);color:var(--vl-amber)}#veille .c3{--c:var(--vl-coral);color:var(--vl-coral)}#veille .cx{--c:#c9d0d6;color:#c9d0d6}
+#veille .vl-ribbon .d.c0{background:var(--vl-green)}#veille .vl-ribbon .d.c1{background:#ffe066}#veille .vl-ribbon .d.c2{background:var(--vl-amber)}#veille .vl-ribbon .d.c3{background:var(--vl-coral)}#veille .vl-ribbon .d.cx{background:#c9d0d6}
 #veille .vl-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;transition:opacity .5s}
 #veille.idle .vl-tools{opacity:0}
 #veille .vl-tools button{font:inherit;font-size:14px;font-weight:500;color:#fff;background:rgba(255,255,255,.1);border:1px solid var(--vl-line);border-radius:10px;padding:8px 12px;min-height:44px;cursor:pointer;touch-action:manipulation}
 #veille .vl-tools button[aria-pressed=true]{background:#fff;color:#0b1a33}
-#veille .vl-tools button:focus-visible{outline:2px solid var(--vl-ice);outline-offset:2px}
+#veille button:focus-visible{outline:2px solid var(--vl-ice);outline-offset:2px}
 #veille .vl-tools small{color:var(--vl-soft);font-size:13px;margin-right:auto}
-@media (max-width:760px){#veille .vl-main{grid-template-columns:minmax(0,1fr)}#veille .vl-clock{text-align:left}#veille .vl-top{flex-direction:column}#veille{margin:0 -4px}}
+#veille.far .vl-detail{display:none}
+#veille.far .vl-sent{font-size:clamp(24px,3vw,40px)}
+#veille.far .vl-temp{font-size:clamp(80px,min(14vw,20vh),200px)}
+@media (max-width:860px){#veille .vl-main{grid-template-columns:minmax(0,1fr)}#veille .vl-dial{width:min(100%,380px);margin:0 auto}#veille .vl-cards{grid-template-columns:minmax(0,1fr)}#veille{margin:0 -4px}}
 @media (prefers-reduced-motion:reduce){#veille .vl-wrap,#veille .vl-tools{transition:none}#veille .vl-sky *{animation:none!important}}
 </style>`;
 function veilleHtml() {
   return `<div id="veille" class="veille"><svg class="vl-sky" aria-hidden="true" focusable="false"></svg><div class="vl-wrap">
     <h2 class="vl-title">Écran de veille météo</h2>
-    <header class="vl-top"><div><div class="vl-place" data-vl="place"></div><div class="vl-fresh" data-vl="fresh" role="status"></div></div>
-      <div class="vl-clock"><div class="t" data-vl="clock"></div><div class="d" data-vl="day"></div></div></header>
-    <section class="vl-main"><div><div class="vl-cond" data-vl="cond"></div><div class="vl-temp" data-vl="temp"></div><div class="vl-facts" data-vl="facts"></div></div>
-      <div class="vl-cards"><section class="vl-card"><h3>Route ici, maintenant</h3><div class="big" data-vl="road"></div><p data-vl="roadWhy"></p></section>
-        <section class="vl-card"><h3>Prochain départ</h3><div class="big" data-vl="dep"></div><p data-vl="depWhy"></p></section></div></section>
-    <section class="vl-card vl-rain"><h3 data-vl="rainTitle"></h3><div class="vl-bars" data-vl="bars" aria-hidden="true"></div><div class="vl-ticks" data-vl="ticks" aria-hidden="true"></div></section>
-    <section class="vl-card vl-hours"><h3>Les 12 prochaines heures</h3><div class="vl-fig" data-vl="fig"></div></section>
+    <header class="vl-top"><div class="vl-place" data-vl="place"></div><div class="vl-fresh" data-vl="fresh" role="status"></div></header>
+    <section class="vl-main">
+      <div class="vl-dial"><div data-vl="dial"></div><div class="vl-mid"><span data-vl="pill"></span><div class="vl-clock" data-vl="clock"></div><div class="vl-day" data-vl="day"></div>
+        <div class="vl-rainline" data-vl="rainTitle"></div><div class="vl-legend" data-vl="legend"></div></div></div>
+      <div class="vl-right">
+        <div><div class="vl-k" data-vl="sentTitle"></div><p class="vl-sent" data-vl="sentence" aria-live="polite"></p></div>
+        <div class="vl-now"><div><div class="vl-cond" data-vl="cond"></div><div class="vl-temp" data-vl="temp"></div></div><div class="vl-facts vl-detail" data-vl="facts"></div></div>
+        <div class="vl-cards">
+          <section class="vl-card" aria-label="Grille de départ"><h3 data-vl="depHead"></h3><div class="vl-grid"><div class="vl-lights" data-vl="lights"></div><div class="vl-verdict" data-vl="dep"></div></div>
+            <p data-vl="depWhy"></p><p class="adv" data-vl="advice"></p></section>
+          <section class="vl-card vl-detail" aria-label="Mesuré autour"><h3>MESURÉ AUTOUR</h3><div data-vl="stations"></div></section>
+        </div>
+      </div>
+    </section>
+    <section class="vl-detail" aria-label="Ruban du temps"><div class="vl-k" style="margin-bottom:8px">RUBAN DU TEMPS <span style="font-weight:400;letter-spacing:0;color:var(--vl-soft)">· touche une heure : le ciel, l’anneau et la phrase se recalent sur ce moment</span></div><div class="vl-ribbon" data-vl="ribbon"></div></section>
     <div class="vl-tools" data-vl="tools"></div>
   </div></div>`;
 }
 const veilleSet = (root, key, html) => { const el = root.querySelector('[data-vl="' + key + '"]'); if (el && el._vl !== html) { el.innerHTML = html; el._vl = html; } };
-const veilleLv = (lv, name) => `<span class="vl-lv l${lv}">${esc(name)}</span>`;
+const veilleLvCls = lv => Number.isInteger(lv) ? 'c' + Math.max(0, Math.min(3, lv)) : 'cx';
 function veilleVis(v) { return !Number.isFinite(v) ? '—' : v >= 10000 ? '> 10 km' : v >= 1000 ? f1(v / 1000) + ' km' : f0(v) + ' m'; }
 function veilleRing(frac, late) {
   const r = 10, c = 2 * Math.PI * r;
   return `<svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="${r}" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="3"/><circle cx="13" cy="13" r="${r}" fill="none" stroke="${late ? '#ffb347' : '#9fe7ff'}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(c * frac).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 13 13)"/></svg>`;
+}
+// Horloge-pluie : 8 arcs de 15 min (couleur et épaisseur selon l'intensité), repère « maintenant » et point de départ.
+function veilleDial(rg, aria, depCls) {
+  const C = 280, R = 214, pt = (a, r) => { const t = (a - 90) * Math.PI / 180; return [(C + r * Math.cos(t)).toFixed(1), (C + r * Math.sin(t)).toFixed(1)]; };
+  const col = s => !s.wet ? 'rgba(255,255,255,.16)' : s.snow ? (s.P < 1 ? '#c9d2ff' : '#f2f4ff') : s.P < 0.5 ? '#9bd3ff' : s.P < 2 ? '#4fa8ff' : s.P < 4 ? '#2f6bff' : '#8a5cff';
+  let g = `<circle cx="${C}" cy="${C}" r="194" fill="rgba(6,10,24,.55)"/><circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="30"/>`;
+  rg.segs.forEach(s => { g += `<path d="${VeillePure.arc(C, C, R, s.a0, s.a1)}" fill="none" stroke="${col(s)}" stroke-width="${s.wet ? Math.round(14 + Math.min(s.P, 4) * 4) : 10}" stroke-linecap="round"/>`; });
+  const n = pt(rg.now == null ? 0 : rg.now, 176), n2 = pt(rg.now == null ? 0 : rg.now, 250);
+  g += `<line x1="${n[0]}" y1="${n[1]}" x2="${n2[0]}" y2="${n2[1]}" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`;
+  [[90, '+30'], [180, '+1 h'], [270, '+1 h 30']].forEach(([a, l]) => { const p = pt(a, 258); g += `<text x="${p[0]}" y="${(+p[1] + 5).toFixed(1)}" text-anchor="middle">${l}</text>`; });
+  if (rg.dep != null) { const p = pt(rg.dep, R), lp = pt(rg.dep, 168); g += `<circle class="${depCls}" cx="${p[0]}" cy="${p[1]}" r="11" fill="currentColor" stroke="#fff" stroke-width="3"/><text x="${lp[0]}" y="${(+lp[1] + 5).toFixed(1)}" text-anchor="middle" style="fill:#fff">Départ</text>`; }
+  return `<svg viewBox="0 0 560 560" role="img" aria-label="${esc(aria)}">${g}</svg>`;
 }
 // Lieu affiché : la position de ce PC dès qu'elle est connue, sauf lieu confirmé (le contexte de l'app reste alors ce lieu).
 // Retourne vrai si le lieu a changé (le rendu complet suit, hors du rendu en cours).
@@ -112,64 +158,91 @@ function veilleFill(root) {
   const input = m && wxInput(), desk = input && wxDesk(input);
   const s = input && desk ? WeatherWatch.snapshot({ input, desk, model: m, raw: RAW[UI.loc], place: loc, offline: offlineNow(), demo: DEMO.on, nowMs: Date.now() }) : null;
   const gps = loc && loc.gps && GPS, acc = gps && Number.isFinite(GPS.acc) ? GPS.acc : null;
+  root.classList.toggle('far', VEILLE.far);
   veilleSet(root, 'place', esc(loc ? loc.name || 'Lieu' : 'Lieu inconnu') + '<small>' + (gps ? 'Position de ce PC' + (acc ? ' · précision ' + (acc >= 1000 ? '~' + Math.round(acc / 1000) + ' km' : '±' + acc + ' m') : '') : 'Lieu choisi dans Météo') + '</small>');
-  veilleSet(root, 'clock', pad(now.getHours()) + ':' + pad(now.getMinutes()));
-  veilleSet(root, 'day', esc(now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })));
   const fr = VeillePure.freshness({ fetchedAt: s ? s.fetchedAt : null, nowMs: Date.now(), everyMs: AUTO_MS, mode: s ? s.mode : '', fresh: !!(s && s.fresh) });
   root.querySelector('[data-vl="fresh"]').classList.toggle('late', fr.late);
   veilleSet(root, 'fresh', veilleRing(fr.frac, fr.late) + '<span>' + esc(fr.text) + '</span>');
-  const cur = m && m.cur || {}, code = Number.isFinite(cur.code) ? cur.code : null;
+  const rows = VeillePure.ribbon(s ? s.timeline : []);
+  if (VEILLE.at >= rows.length) VEILLE.at = 0;
+  const at = VEILLE.at, row = at ? s.timeline[at] : null, cur = m && m.cur || {}, code = row ? row.code : Number.isFinite(cur.code) ? cur.code : null;
+  // Départ : trajet en cours ou prochain (contexte de l'app), niveau et motif du moteur, conseil pluie tiré du nowcast.
+  const snap = APP_CONTEXT.snapshot || {}, t = snap.activeTrip || snap.nextTrip || null, nowStr = input ? input.now : nowIn('Europe/Paris');
+  const r = t && t.dep ? tripRisk(t) : null, today = t && t.dep && t.dep.slice(0, 10) === nowStr.slice(0, 10), left = today ? Math.round(liveMin(nowStr, t.dep)) : null;
+  const rn = VeillePure.rain(input && input.nowcast), advice = t && t.dep && !snap.activeTrip ? VeillePure.departAdvice(input && input.nowcast, t.dep) : null;
+  const tip = t && t.sum ? (tripPrepTips(t.sum)[0] || '') : '';   // le conseil pluie est déjà dans la phrase : la carte donne la préparation
+  // Anneau : radar 2 h maintenant ; prévision horaire pour une heure choisie dans le ruban.
+  const rg = row ? VeillePure.hourRing(s.timeline, at) : VeillePure.ring(input && input.nowcast, nowStr, t && t.dep && !snap.activeTrip ? t.dep : null);
+  const depCls = r ? veilleLvCls(r.indet ? null : r.lv) : 'cx';
+  veilleSet(root, 'dial', rg.segs.length ? veilleDial(rg, row ? 'Prévision horaire sur deux heures à partir de ' + row.hh : rn.title + (rg.dep != null ? ' · point de départ sur l’anneau' : ''), depCls) : '');
+  veilleSet(root, 'pill', row ? '<span class="vl-pill">PRÉVISION</span>' : '');
+  veilleSet(root, 'clock', row ? esc(row.hh) : pad(now.getHours()) + ':' + pad(now.getMinutes()));
+  veilleSet(root, 'day', esc((row ? new Date(row.t.slice(0, 10) + 'T12:00') : now).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })));
+  veilleSet(root, 'rainTitle', esc(row ? (Number.isFinite(row.P) && row.P >= 0.1 ? 'Pluie ' + VeillePure.fr1(row.P) + ' mm/h' : 'Sec') : rn.available ? rn.title.replace(' dans les 2 prochaines heures : aucune', ' : aucune sur 2 h') : 'Radar pluie indisponible'));
+  veilleSet(root, 'legend', esc(row ? 'Anneau : prévision horaire · retour à maintenant dans 1 min' : rg.segs.length ? 'Anneau : pluie des 2 prochaines heures, 1 trait = 15 min' : 'Pluie à 2 h : donnée indisponible'));
   if (s && s.coverage) {
+    const T = row ? row.T : s.current.T;
     veilleSet(root, 'cond', esc(code == null ? 'Conditions actuelles' : wx(code)) + (s.mode === 'LIVE' ? '' : ' · <small>' + esc(s.mode.toLowerCase()) + '</small>'));
-    veilleSet(root, 'temp', Number.isFinite(s.current.T) ? VeillePure.fr1(s.current.T) + '<sup>°C</sup>' : '—');
-    veilleSet(root, 'facts', `<span>Ressenti <b>${Number.isFinite(s.current.Tapp) ? VeillePure.fr1(s.current.Tapp) + ' °C' : '—'}</b></span><span>Vent <b>${Number.isFinite(s.wind) ? f0(s.wind) + ' km/h' : '—'}</b></span>` +
-      (Number.isFinite(cur.RH) ? `<span>Humidité <b>${f0(cur.RH)} %</b></span>` : '') + `<span>Visibilité <b>${veilleVis(s.vis)}</b></span>`);
-    const rl = s.road && Number.isFinite(s.road.score) ? Math.max(0, Math.min(3, s.road.level)) : null;
-    veilleSet(root, 'road', (Number.isFinite(s.roadT) ? VeillePure.fr1(s.roadT) + ' °C' : 'Chaussée inconnue') + (rl == null ? veilleLv('x', 'INDÉTERMINÉ') : veilleLv(rl, LV[rl].name)));
-    // Motif : la règle gel quand elle alerte ; sinon, si la route est en alerte pour une autre cause, le titre de Météo (même
-    // phénomène dominant) ; jamais « aucun risque » sous un niveau VIGILANCE ou plus.
-    const frostOn = s.frost && s.frost.lv >= 1, why = frostOn ? s.frost.line : rl >= 1 ? (s.hero && s.hero.title) || 'Conditions à surveiller (moteur Météo)' : (s.frost && s.frost.line) || (s.hero && s.hero.title);
-    veilleSet(root, 'roadWhy', esc(why || 'Estimation du moteur Race Control, pas un capteur routier.'));
+    veilleSet(root, 'temp', Number.isFinite(T) ? VeillePure.fr1(T) + '<sup>°C</sup>' : '—');
+    veilleSet(root, 'facts', row ? `<span>Pluie <b>${Number.isFinite(row.pp) ? f0(row.pp) + ' %' : '—'}</b></span><span>Cumul <b>${Number.isFinite(row.P) ? VeillePure.fr1(row.P) + ' mm/h' : '—'}</b></span>`
+      : `<span>Ressenti <b>${Number.isFinite(s.current.Tapp) ? VeillePure.fr1(s.current.Tapp) + ' °C' : '—'}</b></span><span>Vent <b>${Number.isFinite(s.wind) ? f0(s.wind) + ' km/h' : '—'}</b></span>` +
+        `<span>Humidité <b>${Number.isFinite(cur.RH) ? f0(cur.RH) + ' %' : '—'}</b></span><span>Visibilité <b>${veilleVis(s.vis)}</b></span>`);
   } else {
-    veilleSet(root, 'cond', 'Météo indisponible pour ce lieu');
-    veilleSet(root, 'temp', '—'); veilleSet(root, 'facts', '<span>Les prévisions reçues ne couvrent pas l’heure actuelle. Nouvel essai automatique.</span>');
-    veilleSet(root, 'road', 'Chaussée inconnue' + veilleLv('x', 'INDÉTERMINÉ')); veilleSet(root, 'roadWhy', 'Aucune donnée : rien n’est extrapolé.');
+    veilleSet(root, 'cond', 'Météo indisponible pour ce lieu'); veilleSet(root, 'temp', '—');
+    veilleSet(root, 'facts', '<span>Les prévisions reçues ne couvrent pas l’heure actuelle. Nouvel essai automatique.</span>');
   }
-  const snap = APP_CONTEXT.snapshot || {}, t = snap.activeTrip || snap.nextTrip || null;
+  // Phrase du moment (ou de l'heure choisie) : uniquement des faits du moteur et du nowcast.
+  const frostLine = s && s.frost && s.frost.lv >= 1 ? s.frost.line : '';
+  veilleSet(root, 'sentTitle', row ? 'SI TU REGARDES À ' + esc(row.hh.replace(':00', ' H')) : 'EN UNE PHRASE');
+  veilleSet(root, 'sentence', esc(row ? VeillePure.hourSentence(row, Number.isFinite(row.code) ? wx(row.code) : '', Number.isInteger(row.lv) ? LV[Math.max(0, Math.min(3, row.lv))].name : '')
+    : s && s.coverage ? VeillePure.sentence({ rn, advice, trip: t && t.dep && r ? { hh: t.dep.slice(11, 16), name: riskName(r), why: r.why } : null, frost: frostLine }) : 'Météo indisponible pour ce lieu : nouvel essai automatique.'));
+  // Grille de départ : 5 feux (un de plus toutes les 10 min dans les 50 dernières), verdict du moteur, motif, conseil.
   if (t && t.dep) {
-    const r = tripRisk(t), today = t.dep.slice(0, 10) === nowIn('Europe/Paris').slice(0, 10);
-    veilleSet(root, 'dep', esc((snap.activeTrip ? 'En cours · ' : today ? '' : t.dep.slice(8, 10) + '/' + t.dep.slice(5, 7) + ' · ') + t.dep.slice(11, 16)) + (r ? `<span class="vl-lv l${riskCls(r)}">${esc(riskName(r))}</span>` : ''));
-    veilleSet(root, 'depWhy', esc(r ? 'Chaussée ' + tripRoadState(t) + (t.sum && Number.isFinite(t.sum.TrMin) ? ' · minimum ' + VeillePure.fr1(t.sum.TrMin) + ' °C sur le trajet' : '') : 'Trajet pas encore analysé'));
-  } else { veilleSet(root, 'dep', 'Aucun départ prévu'); veilleSet(root, 'depWhy', 'Agenda, Trajet ou travail : le prochain départ s’affiche ici.'); }
-  const rn = VeillePure.rain(input && input.nowcast);
-  veilleSet(root, 'rainTitle', esc(rn.title).replace(/(aucune|en cours|dans \d+ min)/, '<b>$1</b>'));
-  veilleSet(root, 'bars', rn.bars.map(b => `<i class="${b.dry ? 'dry' : ''}" style="height:${Math.round(b.h * 100)}%"></i>`).join(''));
-  veilleSet(root, 'ticks', rn.bars.map((b, i) => `<span>${i % 2 ? '' : esc(b.hh)}</span>`).join(''));
-  veilleHours(root, s ? s.timeline : []);
+    const lit = VeillePure.lights(left, !!snap.activeTrip);
+    veilleSet(root, 'depHead', 'GRILLE DE DÉPART<span>' + esc(snap.activeTrip ? 'En route' : (today ? '' : t.dep.slice(8, 10) + '/' + t.dep.slice(5, 7) + ' · ') + t.dep.slice(11, 16).replace(':', ' h ') + (today && left > 0 && left <= 180 ? ' · dans ' + left + ' min' : '')) + '</span>');
+    veilleSet(root, 'lights', `<span class="vl-lights ${depCls}" role="img" aria-label="${lit} feu${lit > 1 ? 'x' : ''} allumé${lit > 1 ? 's' : ''} sur 5">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}</span>`);
+    veilleSet(root, 'dep', r ? `<span class="${depCls}">${esc(riskName(r))}</span>` : '<span class="cx">À ANALYSER</span>');
+    const road = 'chaussée ' + tripRoadState(t), why = r && r.why ? r.why.charAt(0).toUpperCase() + r.why.slice(1) : '';
+    veilleSet(root, 'depWhy', esc(r ? (why && why.toLowerCase().includes(road) ? why : (why ? why + ' · ' : '') + road) : 'Trajet pas encore analysé'));
+    veilleSet(root, 'advice', esc(tip));
+  } else {
+    // Sans départ : la carte montre la route ici, maintenant (niveau et motif du moteur Météo, comme la Station).
+    const rl = s && s.road && Number.isFinite(s.road.score) ? Math.max(0, Math.min(3, s.road.level)) : null;
+    veilleSet(root, 'depHead', 'ROUTE ICI, MAINTENANT<span>aucun départ prévu</span>');
+    veilleSet(root, 'lights', '');
+    veilleSet(root, 'dep', `<span class="${veilleLvCls(rl)}">${rl == null ? 'INDÉTERMINÉ' : esc(LV[rl].name)}</span>`);
+    const why = frostLine || (rl >= 1 ? (s.hero && s.hero.title) || 'Conditions à surveiller (moteur Météo)' : (s && s.frost && s.frost.line) || (s && s.hero && s.hero.title));
+    veilleSet(root, 'depWhy', esc((s && Number.isFinite(s.roadT) ? 'Chaussée ' + VeillePure.fr1(s.roadT) + ' °C · ' : '') + (why || 'Estimation du moteur Race Control, pas un capteur routier.')));
+    veilleSet(root, 'advice', 'Agenda, Trajet ou travail : le prochain départ s’affiche ici.');
+  }
+  // Mesuré autour : stations du relais (obs.json frais seulement) et écart mesure − prévision de la plus proche.
+  const st = VeillePure.stations(typeof OBS !== 'undefined' && OBS ? OBS.stations : null, loc, Date.now(), 3), ob = m && m.obs;
+  veilleSet(root, 'stations', st.length ? st.map(x => `<div class="vl-st"><div>${esc(x.name)}<small>${VeillePure.fr1(x.km)} km · il y a ${Math.max(0, x.ageMin)} min</small></div><b>${VeillePure.fr1(x.T)}°</b></div>`).join('') +
+    (ob && Number.isFinite(ob.dT) ? `<p>Mesuré − prévu : ${ob.dT >= 0 ? '+' : ''}${VeillePure.fr1(ob.dT)} °C · prévision recalée sur la plus proche</p>` : '')
+    : '<p>Aucune station mesurée à moins de 35 km dans les 100 dernières minutes : prévision du modèle seule.</p>');
+  // Ruban du temps : 12 heures, la sélection recale ciel, anneau et phrase ; retour automatique à maintenant après 1 min.
+  veilleSet(root, 'ribbon', rows.map(x => `<button type="button" data-act="veille-hour" data-i="${x.i}" aria-pressed="${x.i === at}" aria-label="${esc((x.i ? x.label : 'Maintenant') + ', ' + (x.T == null ? 'température inconnue' : VeillePure.fr1(x.T) + ' °C') + ', ' + (x.bar ? VeillePure.fr1(x.P) + ' mm/h' : 'sec') + (x.lv == null ? '' : ', route ' + LV[x.lv].name.toLowerCase()))}">` +
+    `<span class="h">${esc(x.label)}</span><span class="t">${x.T == null ? '—' : Math.round(x.T) + '°'}</span><span class="b"><i class="${x.bar ? '' : 'dry'}" style="${x.bar ? 'height:' + Math.round(x.bar * 26) + 'px' : ''}"></i></span><span class="d ${veilleLvCls(x.lv)}"></span></button>`).join('') || '<p class="sub">Prévisions horaires indisponibles</p>');
   veilleTools(root, gps);
   // Anti-marquage des écrans OLED : quelques pixels de décalage par minute.
   const mn = Math.floor(Date.now() / 60000), wrap = root.querySelector('.vl-wrap');
   wrap.style.transform = `translate(${(mn % 5 - 2) * 2}px,${(mn % 3 - 1) * 2}px)`;
-  const hourStr = input ? input.now : nowIn('Europe/Paris');
+  const hourStr = row ? row.t : nowStr;
   const ph = VeillePure.phase(hourStr, input && input.sun.sunrise, input && input.sun.sunset);
-  const sc = VeillePure.scene({ code, cloud: cur.cloud, P: s ? s.rain : null, vis: s ? s.vis : null, snow: s ? s.snow : null });
+  const sc = row ? VeillePure.scene({ code: row.code, P: row.P }) : VeillePure.scene({ code, cloud: cur.cloud, P: s ? s.rain : null, vis: s ? s.vis : null, snow: s ? s.snow : null });
   veilleSky(root, sc, ph, hourStr);
 }
-function veilleHours(root, timeline) {
-  const box = root.querySelector('[data-vl="fig"]'), c = VeillePure.curve(timeline, box.clientWidth, box.clientHeight);
-  if (!c) { veilleSet(root, 'fig', '<p class="sub">Températures indisponibles</p>'); return; }
-  let g = c.zero == null ? '' : `<line x1="14" x2="${c.W - 14}" y1="${c.zero.toFixed(1)}" y2="${c.zero.toFixed(1)}" stroke="#9fe7ff" stroke-dasharray="4 5" opacity=".7"/><text x="${c.W - 14}" y="${(c.zero - 6).toFixed(1)}" text-anchor="end" style="fill:#9fe7ff">0 °C</text>`;
-  c.points.forEach(p => { if (p.bar) g += `<rect x="${(p.x - 6).toFixed(1)}" y="${(c.base - 4 - p.bar).toFixed(1)}" width="12" height="${p.bar.toFixed(1)}" rx="3" fill="#5fb0ff" opacity=".85"/>`; });
-  g += `<path d="${c.d}" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>`;
-  c.points.forEach(p => { if (!p.label) return;
-    if (p.T != null) g += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="${p.T <= 0 ? '#9fe7ff' : '#fff'}"/><text x="${p.x.toFixed(1)}" y="${(p.y - 10).toFixed(1)}" text-anchor="middle">${p.T === 0 ? 0 : Math.round(p.T)}°</text>`;
-    g += `<text x="${p.x.toFixed(1)}" y="${c.H - 2}" text-anchor="middle" opacity=".75">${esc(p.hh)}</text>`; });
-  veilleSet(root, 'fig', `<svg viewBox="0 0 ${c.W} ${c.H}" role="img" aria-label="Température et pluie prévues sur les 12 prochaines heures">${g}</svg>`);
+function veilleHour(i) {
+  clearTimeout(VEILLE.atTimer); VEILLE.at = Number.isInteger(i) && i > 0 ? i : 0;
+  if (VEILLE.at) VEILLE.atTimer = setTimeout(() => { VEILLE.at = 0; const r = document.getElementById('veille'); if (r && UI.view === 'live' && !LOCKED()) veilleFill(r); }, 60e3);
+  const r = document.getElementById('veille'); if (r) veilleFill(r);
 }
+function veilleFar() { VEILLE.far = !VEILLE.far; const r = document.getElementById('veille'); if (r) veilleFill(r); }
 function veilleTools(root, gps) {
   const fs = !!document.fullscreenElement, wake = 'wakeLock' in navigator;
   veilleSet(root, 'tools', `<small>Se met à jour tout seul, toutes les 5 min tant que la page reste ouverte.</small>` +
     (gps ? '' : '<button data-act="locate">📍 Utiliser la position de ce PC</button>') +
+    `<button data-act="veille-far" aria-pressed="${VEILLE.far}">${VEILLE.far ? '👁 Vue complète' : '👁 Lecture à 3 m'}</button>` +
     (wake ? `<button data-act="veille-wake" aria-pressed="${!!VEILLE.wake}">${VEILLE.wake ? '🔆 Écran gardé allumé' : '🔆 Garder l’écran allumé'}</button>` : '') +
     (document.fullscreenEnabled ? `<button data-act="veille-fs" aria-pressed="${fs}">${fs ? '⤡ Quitter le plein écran' : '⛶ Plein écran'}</button>` : ''));
 }
@@ -214,7 +287,7 @@ function veilleBind(root) {
   ['mousemove', 'keydown', 'pointerdown'].forEach(ev => root.addEventListener(ev, wake, { passive: true }));
 }
 function veilleStop() {
-  clearTimeout(VEILLE.idleTimer); VEILLE.wakeWanted = false; VEILLE.skyKey = '';
+  clearTimeout(VEILLE.idleTimer); clearTimeout(VEILLE.atTimer); VEILLE.at = 0; VEILLE.wakeWanted = false; VEILLE.skyKey = '';
   if (VEILLE.wake) { const w = VEILLE.wake; VEILLE.wake = null; w.release().catch(() => {}); }
   if (document.fullscreenElement && document.fullscreenElement.id === 'veille') document.exitFullscreen().catch(() => {});
 }
