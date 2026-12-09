@@ -26,6 +26,10 @@ toucher.
 - **Grille de départ.** Cinq feux : un de plus toutes les 10 minutes dans les 50 dernières minutes avant le départ, tous
   allumés une fois en route. La couleur et le verdict sont le niveau `tripRisk` ; viennent ensuite le motif, l'état de chaussée
   `tripRoadState` et la préparation (`tripPrepTips`, par exemple le dégivrage). Aucun lieu ni itinéraire n'est affiché.
+  **Prévision du trajet** (09/12/2026) : la météo horaire au passage du premier et du dernier point du parcours (« Au départ
+  (16:00) : 7,6 °C, pluie modérée », « À l'arrivée (16:40) : … »), puis le résumé du moteur sur tout le parcours (minimum,
+  chaussée, pluie maximale, brouillard). Heures et valeurs seulement, jamais de lieu. Le prochain trajet est celui de l'app
+  (`APP_CONTEXT.snapshot`) : passé le dernier départ du jour, c'est celui du prochain jour travaillé.
   Sans départ prévu, la carte montre la route ici et maintenant (chaussée estimée et niveau du moteur Météo).
 - **Mesuré autour.** Les 3 stations du relais (`obs.json`) les plus proches, à moins de 35 km et mesurées depuis moins de
   100 minutes, comme la règle de recalage du moteur. Quand le moteur a recalé la prévision sur la plus proche, l'écart

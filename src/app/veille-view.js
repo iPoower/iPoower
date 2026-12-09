@@ -10,6 +10,7 @@
 //  - Écran allumé : verrou d'écran (Screen Wake Lock) seulement sur demande, rendu en quittant l'onglet ; jamais mémorisé.
 //  - Veille 2.0 (09/12/2026) : horloge-pluie (radar 2 h autour de l'heure), phrase du moment, grille de départ à 5 feux,
 //    stations mesurées autour (relais), ruban du temps sur 12 h (retour à maintenant après 1 min) et lecture à 3 m (session).
+//  - Prévision du trajet (09/12/2026) : au départ, à l'arrivée et sur le parcours, dans la grille de départ ; jamais de lieu.
 const VEILLE = { skyKey: '', wake: null, wakeWanted: false, idleTimer: null, resizeTimer: null, entered: false, at: 0, atTimer: null, far: false };
 const VEILLE_SKY = { night: ['#050b1f', '#14254a'], dawn: ['#1d2b5c', '#e7906a'], day: ['#2f78c8', '#a9d3f2'], dusk: ['#2a2457', '#ef8a5c'] };
 const VEILLE_STYLE = `<style>
@@ -63,7 +64,10 @@ const VEILLE_STYLE = `<style>
 #veille .vl-card h3 span{font-weight:500;letter-spacing:0;color:var(--vl-soft)}
 #veille .vl-card p{margin:0;font-size:15px;color:var(--vl-soft)}
 #veille .vl-card p.adv{color:var(--vl-gold);font-weight:600}
-#veille .vl-card p:empty{display:none}
+#veille .vl-card p:empty,#veille .vl-fc:empty{display:none}
+#veille .vl-fc{border-top:1px solid var(--vl-line);padding-top:8px;display:grid;gap:3px;font-size:15px}
+#veille .vl-fc b{font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--vl-soft)}
+#veille .vl-fc small{color:var(--vl-soft);font-size:13px}
 #veille .vl-grid{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 #veille .vl-lights{display:flex;gap:8px}
 #veille .vl-lights i{width:28px;height:28px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(0,0,0,.35)}
@@ -107,7 +111,7 @@ function veilleHtml() {
         <div class="vl-now"><div><div class="vl-cond" data-vl="cond"></div><div class="vl-temp" data-vl="temp"></div></div><div class="vl-facts vl-detail" data-vl="facts"></div></div>
         <div class="vl-cards">
           <section class="vl-card" aria-label="Grille de départ"><h3 data-vl="depHead"></h3><div class="vl-grid"><div class="vl-lights" data-vl="lights"></div><div class="vl-verdict" data-vl="dep"></div></div>
-            <p data-vl="depWhy"></p><p class="adv" data-vl="advice"></p></section>
+            <p data-vl="depWhy"></p><div class="vl-fc" data-vl="tripFc"></div><p class="adv" data-vl="advice"></p></section>
           <section class="vl-card vl-detail" aria-label="Mesuré autour"><h3>MESURÉ AUTOUR</h3><div data-vl="stations"></div></section>
         </div>
       </div>
@@ -199,17 +203,22 @@ function veilleFill(root) {
   // Grille de départ : 5 feux (un de plus toutes les 10 min dans les 50 dernières), verdict du moteur, motif, conseil.
   if (t && t.dep) {
     const lit = VeillePure.lights(left, !!snap.activeTrip);
-    veilleSet(root, 'depHead', 'GRILLE DE DÉPART<span>' + esc(snap.activeTrip ? 'En route' : (today ? '' : t.dep.slice(8, 10) + '/' + t.dep.slice(5, 7) + ' · ') + t.dep.slice(11, 16).replace(':', ' h ') + (today && left > 0 && left <= 180 ? ' · dans ' + left + ' min' : '')) + '</span>');
+    veilleSet(root, 'depHead', 'GRILLE DE DÉPART<span>' + esc(snap.activeTrip ? 'En route' : (today ? '' : t.dep.slice(8, 10) + '/' + t.dep.slice(5, 7) + ' · ') + t.dep.slice(11, 16).replace(':', ' h ') + (today && left > 0 ? ' · dans ' + (left < 60 ? left + ' min' : Math.floor(left / 60) + ' h ' + pad(left % 60)) : '')) + '</span>');
     veilleSet(root, 'lights', `<span class="vl-lights ${depCls}" role="img" aria-label="${lit} feu${lit > 1 ? 'x' : ''} allumé${lit > 1 ? 's' : ''} sur 5">${[0, 1, 2, 3, 4].map(i => `<i class="${i < lit ? 'on' : ''}"></i>`).join('')}</span>`);
     veilleSet(root, 'dep', r ? `<span class="${depCls}">${esc(riskName(r))}</span>` : '<span class="cx">À ANALYSER</span>');
     const road = 'chaussée ' + tripRoadState(t), why = r && r.why ? r.why.charAt(0).toUpperCase() + r.why.slice(1) : '';
     veilleSet(root, 'depWhy', esc(r ? (why && why.toLowerCase().includes(road) ? why : (why ? why + ' · ' : '') + road) : 'Trajet pas encore analysé'));
+    // Prévision du trajet : météo horaire au passage de chaque point du parcours (seq du moteur), sans aucun nom de lieu.
+    const pts = (Array.isArray(t.seq) ? t.seq : []).map(q => { const x = q && Array.isArray(q.hs) ? q.hs[q.i] : null; return x ? { t: x.t, T: x.T, P: x.P, code: x.code, wx: Number.isFinite(x.code) ? wx(x.code) : '' } : null; }).filter(Boolean);
+    const fc = VeillePure.tripForecast(pts, t.sum, t.dep, t.arr);
+    veilleSet(root, 'tripFc', fc ? '<b>PRÉVISION DU TRAJET</b>' + fc.rows.map(x => '<span>' + esc(x) + '</span>').join('') + (fc.route ? '<small>' + esc(fc.route) + '</small>' : '')
+      : '<b>PRÉVISION DU TRAJET</b><small>' + (t.wait ? 'En cours de calcul : elle s’affiche dès que la météo du parcours est reçue.' : 'Indisponible pour ce trajet pour le moment.') + '</small>');
     veilleSet(root, 'advice', esc(tip));
   } else {
     // Sans départ : la carte montre la route ici, maintenant (niveau et motif du moteur Météo, comme la Station).
     const rl = s && s.road && Number.isFinite(s.road.score) ? Math.max(0, Math.min(3, s.road.level)) : null;
     veilleSet(root, 'depHead', 'ROUTE ICI, MAINTENANT<span>aucun départ prévu</span>');
-    veilleSet(root, 'lights', '');
+    veilleSet(root, 'lights', ''); veilleSet(root, 'tripFc', '');
     veilleSet(root, 'dep', `<span class="${veilleLvCls(rl)}">${rl == null ? 'INDÉTERMINÉ' : esc(LV[rl].name)}</span>`);
     const why = frostLine || (rl >= 1 ? (s.hero && s.hero.title) || 'Conditions à surveiller (moteur Météo)' : (s && s.frost && s.frost.line) || (s && s.hero && s.hero.title));
     veilleSet(root, 'depWhy', esc((s && Number.isFinite(s.roadT) ? 'Chaussée ' + VeillePure.fr1(s.roadT) + ' °C · ' : '') + (why || 'Estimation du moteur Race Control, pas un capteur routier.')));

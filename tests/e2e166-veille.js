@@ -2,7 +2,7 @@
 // météo de démonstration, lieux de test, position simulée. Chromium : profil PC ; WebKit (moteur de Safari) : profil iPhone.
 // Douze contrôles : onglet renommé, même température que Météo, position de ce PC, mise à jour automatique sans geste, fraîcheur,
 // horloge-pluie et ruban 12 h, ruban du temps (heure choisie puis retour seul), lecture à 3 m, fond animé (et coupé si l'animation réduite est demandée), ancienne retransmission jamais chargée,
-// aucun nom de lieu de trajet dans la grille de départ ni la phrase, mise en page sans défilement horizontal, aucune erreur de page.
+// prévision du trajet et aucun nom de lieu dans la grille de départ ni la phrase, mise en page sans défilement horizontal, aucune erreur de page.
 'use strict';
 const { session, BR, errors } = require('./lib/context-session');
 const AT = '2026-11-03T06:00:00+01:00';
@@ -51,9 +51,9 @@ const norm = s => String(s || '').replace(/−/g, '-').replace(/\s+/g, ' ').trim
     const old = await p.evaluate(() => ({ bx: !!document.querySelector('#secLive .bx'), cockpit: !!document.getElementById('garageLiveRoute'), three: typeof THREE !== 'undefined' }));
     expect('ancienne vue Live jamais rendue ni chargée', !old.bx && !old.cockpit && !old.three && !requested.some(u => /vendor\/three\//.test(u)), JSON.stringify(old));
     // 9. Carte « Prochain départ » : heure et niveau seulement, jamais de lieu
-    const dep = norm(await p.evaluate(() => $('#veille [data-vl=dep]').textContent + ' ' + $('#veille [data-vl=depWhy]').textContent + ' ' + $('#veille [data-vl=advice]').textContent + ' ' + $('#veille [data-vl=sentence]').textContent));
+    const dep = norm(await p.evaluate(() => $('#veille [data-vl=dep]').textContent + ' ' + $('#veille [data-vl=depWhy]').textContent + ' ' + $('#veille [data-vl=advice]').textContent + ' ' + $('#veille [data-vl=sentence]').textContent + ' ' + $('#veille [data-vl=tripFc]').textContent));
     const names = await p.evaluate(() => [...(S.locs || []), ...(S.customs || [])].map(l => l && l.name).filter(x => x && x.length >= 3));
-    expect('carte départ sans aucun nom de lieu', dep.length > 0 && !names.some(x => dep.includes(x)) && !/→/.test(dep), JSON.stringify({ dep, names }));
+    expect('grille de départ avec prévision du trajet (départ, arrivée), sans aucun nom de lieu', /PRÉVISION DU TRAJET/.test(dep) && (/Au départ \(\d{2}:\d{2}\) : .*À l’arrivée \(\d{2}:\d{2}\) : /.test(dep) || /Sur le trajet|En cours de calcul|Indisponible/.test(dep)) && dep.length > 0 && !names.some(x => dep.includes(x)) && !/→/.test(dep), JSON.stringify({ dep, names }));
     // 11. Ruban du temps : une heure choisie recale l'horloge, la phrase et l'anneau, puis retour seul à maintenant après 1 min
     await p.locator('#veille [data-act=veille-hour][data-i="3"]').click(); await s.settle(2);
     const fut = await p.evaluate(() => ({ clock: $('#veille [data-vl=clock]').textContent, pill: $('#veille [data-vl=pill]').textContent, sent: $('#veille [data-vl=sentence]').textContent, pressed: $('#veille [data-act=veille-hour][data-i="3"]').getAttribute('aria-pressed'), legend: $('#veille [data-vl=legend]').textContent }));
