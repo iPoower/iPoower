@@ -61,8 +61,9 @@ const TOKEN = 'jeton-de-test-uniquement';
       if (cm && init.method === 'POST') {
         S.cancels.push(+cm[1]);
         const r = S.runs.find(x => x.id === +cm[1]);
-        if (r && cancelStatus >= 200 && cancelStatus < 300) { r.status = 'completed'; r.conclusion = 'cancelled'; }
-        return { ok: cancelStatus < 300, status: cancelStatus };
+        const st = r && r.cancelStatus || cancelStatus;   // par run : fantôme que GitHub refuse d'annuler (409)
+        if (r && st >= 200 && st < 300) { r.status = 'completed'; r.conclusion = 'cancelled'; }
+        return { ok: st < 300, status: st };
       }
       if (url.endsWith('/dispatches') && init.method === 'POST') {
         S.dispatches++;
@@ -159,6 +160,37 @@ const TOKEN = 'jeton-de-test-uniquement';
     const w = world({ updated: T0 - 30 * 60e3, cancelStatus: 403 }); w.S.runs.push({ wf: 'race-control-watchdog.yml', created: T0 - 40 * 60e3, status: 'waiting', stuck: true });
     await assert.rejects(w.tick(), e => /HTTP 403/.test(e.message) && !e.message.includes(TOKEN)); assert.equal(w.S.dispatches, 0);
     const o = JSON.parse(w.S.logs[w.S.logs.length - 1]); assert.equal(o.action, 'error'); assert.equal(o.status, 403);
+  });
+
+  // — run fantôme (incident du 7 décembre 2026) : « queued » plus de 24 h, annulation refusée (409), suppression refusée (403)
+  const ghost = extra => ({ wf: 'race-control.yml', created: T0 - 24 * 3600e3, status: 'queued', event: 'workflow_dispatch', stuck: true, cancelStatus: 409, id: 47899916291, ...extra });
+  await test('fantôme seul (annulation refusée 409) : ignoré, le relais est relancé dans le même tick', async () => {
+    const w = world({ updated: T0 - 30 * 60e3 }); w.S.runs.push(ghost());
+    const r = await w.tick(); assert.equal(r.action, 'dispatched'); assert.deepEqual(w.S.cancels, [47899916291]); assert.equal(w.S.dispatches, 1);
+    const o = JSON.parse(w.S.logs[w.S.logs.length - 1]); assert.equal(o.action, 'dispatched');
+  });
+  await test('fantôme + vrai run coincé : le run coincé est annulé, le fantôme ignoré, relance au tick suivant', async () => {
+    const w = world({ updated: T0 - 30 * 60e3 }); w.S.runs.push(ghost(), { wf: 'race-control-watchdog.yml', created: T0 - 40 * 60e3, status: 'waiting', stuck: true, id: 42 });
+    const r = await w.tick(); assert.equal(r.action, 'cancelled'); assert.match(r.reason, /1 run bloqué .* annulé · 1 fantôme ignoré/); assert.equal(w.S.dispatches, 0);
+    w.S.now += 60e3; const r2 = await w.tick(); assert.equal(r2.action, 'dispatched'); assert.equal(w.S.dispatches, 1);
+  });
+  await test('fantôme + relais déjà en file : pas de second dispatch (anti-tempête conservé)', async () => {
+    const w = world({ updated: T0 - 30 * 60e3 }); w.S.runs.push(ghost(), { wf: 'race-control.yml', created: T0 - 10e3, status: 'queued', event: 'schedule' });
+    const r = await w.tick(); assert.equal(r.action, 'skipped'); assert.equal(r.reason, 'relais déjà en cours'); assert.equal(w.S.dispatches, 0);
+  });
+  await test('autre refus que 409 (ex. 500) : toujours une erreur, aucun dispatch à l’aveugle', async () => {
+    const w = world({ updated: T0 - 30 * 60e3 }); w.S.runs.push(ghost({ cancelStatus: 500 }));
+    await assert.rejects(w.tick(), /HTTP 500/); assert.equal(w.S.dispatches, 0);
+  });
+  await test('rejeu du 7 décembre : fantôme présent 6 h → relais tenu à jour, sans erreur ni tempête', async () => {
+    const w = world({ updated: T0 - 60e3 }); w.S.runs.push(ghost());
+    const out = await w.minutes(360), maxAge = Math.max(...out.map(o => o.age || 0));
+    assert(out.every(o => !o.error), 'aucune erreur'); assert(maxAge < 12, 'âge maximal ' + maxAge.toFixed(1) + ' min');
+    assert(w.S.dispatches <= 360 / 8 + 1, w.S.dispatches + ' dispatches');
+    console.log('   ↳ fantôme rejoué : âge max ' + maxAge.toFixed(1) + ' min, ' + w.S.dispatches + ' dispatches en 6 h, ' + w.S.cancels.length + ' tentatives d’annulation refusées');
+  });
+  await test('unkillable : retire seulement les runs refusés', async () => {
+    assert.deepEqual(W.unkillable([{ id: 1 }, { id: 2 }, { id: 3 }], new Set([2])).map(r => r.id), [1, 3]);
   });
 
   // — horodatages futurs et runs sans publication (incident du 1er novembre 2026)
