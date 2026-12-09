@@ -4741,6 +4741,8 @@ document.addEventListener('click', async e => {
   else if (a === 'bulletin') bulletinToggle(t.dataset.v === '1');
   else if (a === 'veille-fs') veilleFullscreen();
   else if (a === 'veille-wake') veilleWake();
+  else if (a === 'veille-hour') veilleHour(+t.dataset.i);
+  else if (a === 'veille-far') veilleFar();
   else if (a === 'drive-live') { lsSet(DRIVE_LIVE_KEY, t.dataset.v === '1' ? '1' : '0'); renderSettings(true); renderAll(); }
   else if (a === 'drive-base') { lsSet(DRIVE_BASE_KEY, t.dataset.v === 'ortho' ? 'ortho' : 'plan'); renderSettings(true); if (DRIVE.open && DRIVE.mv) DRIVE.mv.setTheme(document.getElementById('liveDrive').classList.contains('dv-night')); }
   else if (a === 'split-pick') { SPLIT.pick = parseInt(t.dataset.i, 10) || 0; renderTripSummary(); const back = document.querySelector('#secTripSummary [data-act=split-pick][data-i="' + SPLIT.pick + '"]'); if (back) back.focus({ preventScroll: true }); }

@@ -121,8 +121,8 @@ SUITE.push(['test_mission_control.js', 'Mission Control : projection canonique, 
 SUITE.push(['test_ux_mobile.js', 'UX mobile lot 1 : aucun texte sous 11 px, bandeau LIVE compact, cibles 44 pt et libellés', false]);
 SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false]);
 // 08/12/2026 : l'onglet Live affiche l'écran de veille météo ; e2e81 (cockpit Live) et e2e164 (Live 3D) couvraient la vue retirée.
-SUITE.push(['test_veille.js', 'Écran de veille : moment de la journée, scène du ciel, pluie à 2 h, fraîcheur et courbe 12 h (cœur pur)', false],
-  ['e2e166-veille.js', 'Écran de veille PC/iPhone : onglet Veille, même température que Météo, position du PC, mise à jour toute seule, fond animé et animation réduite, ancienne vue jamais chargée, aucun lieu, 320 px', true]);
+SUITE.push(['test_veille.js', 'Écran de veille : moment de la journée, scène du ciel, pluie à 2 h, fraîcheur, horloge-pluie, conseil de départ, feux, stations et ruban du temps (cœur pur)', false],
+  ['e2e166-veille.js', 'Écran de veille PC/iPhone : onglet Veille, même température que Météo, position du PC, mise à jour toute seule, horloge-pluie et ruban du temps, lecture à 3 m, fond animé et animation réduite, ancienne vue jamais chargée, aucun lieu, 320 px', true]);
 SUITE.push(['test_bulletin.js', 'Bulletin pour l’assistant : champs fermés, validité, garde-fou lieux, chaussée = roadWet, écriture Drive limitée au dossier du bulletin, jeton interne', false],
   ['e2e165-bulletin.js', 'Bulletin pour l’assistant PC/iPhone : désactivé par défaut, un seul Google Doc réécrit, hors dossier de synchro, même niveau et chaussée que l’écran, échec visible, jamais bloquant', true]);
 SUITE.push(['test_sync_merge.js', 'fusion PC ↔ iPhone (étape 1) : journal cumulatif, relevés additifs, réglages par chemin sans arbitrage d’horloge, état de l’appareil jamais importé', false]);
