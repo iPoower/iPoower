@@ -992,6 +992,13 @@ body:not(.va) #secSeason, body:not(.va) #secJournal,
 .trip-origin-head span { color: var(--fg3); font-size: 11px; }
 .trip-search { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
 .trip-search input { width: 100%; min-width: 0; }
+/* Fond de situation statique IGN (aucune tuile, aucune requête). */
+.fr-situation-svg { display: block; width: 100%; height: 100%; }
+.fr-depts path { fill: var(--panel2); stroke: var(--fg2); stroke-width: 5; stroke-linejoin: round; fill-rule: evenodd; }
+.fr-frame { fill: none; stroke: var(--line2); stroke-width: 1; }
+.fr-frame-label { fill: var(--fg2); font: 9px var(--f-mono); }
+.fr-inset-route { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.fr-inset-anchor { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
 .trip-suggestions { display: grid; gap: 6px; }
 .trip-suggestion { min-height: 50px; width: 100%; text-align: left; display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); color: var(--fg); }
 .trip-suggestion span, .trip-suggestion small { color: var(--fg2); overflow-wrap: anywhere; }
@@ -1522,6 +1529,30 @@ body.twrc-session-expired > :not(#twrcExpiryOverlay) { visibility: hidden !impor
 #secTripSummary.pw-head .trip-summary-route b { font: 800 26px/1.05 var(--f-disp); letter-spacing: .02em; }
 .pw-count .cd { display: inline-block; max-width: 100%; margin: 4px 0; font: 600 clamp(20px, 7.4vw, 30px)/1.15 var(--f-mono); color: var(--fg); letter-spacing: -.01em; white-space: normal; overflow-wrap: anywhere; }
 .pw-count .cd.now { color: var(--cau-t); }
+/* Carte du parcours : surface existante des Paramètres de course, sans carte chargée au repos. */
+.trip-map-slot:empty { display: none; }
+.trip-map-body { padding: 8px; gap: 8px; }
+.trip-map-stage { position: relative; height: 200px; min-width: 0; overflow: hidden; isolation: isolate; background: var(--panel2); border: 1px solid var(--line2); border-radius: 6px; }
+.trip-map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trip-map-stage .maplibregl-canvas { outline: none; }
+.trip-map-inset { position: absolute; z-index: 3; pointer-events: none; width: 88px; height: 67px; top: 3px; right: 3px; background: var(--bg); border: 1px solid var(--line2); border-radius: 4px; }
+.trip-map-inset-zone { fill: var(--accent); fill-opacity: .22; stroke: var(--accent); stroke-width: 4; }
+.trip-map-leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.trip-map-leaders line { stroke: #e4e9ef; stroke-width: 1.2; stroke-linecap: round; }
+.trip-map-status { position: absolute; z-index: 4; left: 6px; right: 6px; top: 50%; transform: translateY(-50%); text-align: center; margin: 0; padding: 6px; background: var(--panel); border-radius: 4px; }
+.trip-map-weather { border: 0; background: transparent; padding: 0; width: 44px; height: 44px; min-width: 44px; min-height: 44px; display: grid; place-items: center; cursor: pointer; z-index: 2; }
+.trip-map-weather span, .trip-map-end span { min-width: 25px; height: 25px; padding-inline: 4px; display: grid; place-items: center; font: 700 11px var(--f-mono); border: 2px solid var(--panel); border-radius: 5px; background: var(--line); color: var(--fg); box-shadow: 0 1px 3px #0008; }
+.trip-map-weather span[data-lv="0"] { background: var(--go); color: var(--on-go); }
+.trip-map-weather span[data-lv="1"] { background: var(--cau); color: var(--on-cau); }
+.trip-map-weather span[data-lv="2"] { background: var(--risk); color: var(--on-risk); }
+.trip-map-weather span[data-lv="3"] { background: var(--nogo); color: var(--on-nogo); }
+.trip-map-weather[aria-pressed=true] span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trip-map-weather:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+.trip-map-end { pointer-events: none; z-index: 1; }
+.trip-map-end span { background: var(--accent); color: var(--bg); border-radius: 50%; width: 26px; height: 26px; }
+.trip-map-summary { display: grid; gap: 4px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.trip-map-summary small, .trip-map-credit { color: var(--fg2); font-size: 11px; line-height: 1.35; }
+
 .pw-grid { display: flex; flex-direction: column; gap: 12px; }
 .pw-c { order: 1; } .pw-s { order: 2; } .pw-l { order: 3; } .pw-r { order: 4; }
 .pw-grid > div { min-width: 0; }
@@ -1547,6 +1578,8 @@ body.twrc-session-expired > :not(#twrcExpiryOverlay) { visibility: hidden !impor
 .pw-pt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pw-pt small, .pw-mono { font: 13px var(--f-mono); }
 .pw-pt small { font-size: 11px; color: var(--fg2); }
+.pw-pt b { white-space: normal; overflow-wrap: anywhere; }
+.pw-pt small { line-height: 1.3; overflow-wrap: anywhere; }
 .pw-rain { font-weight: 600; } .pw-rain[data-lv="1"] { color: var(--cau-t); } .pw-rain[data-lv="2"] { color: var(--risk-t); } .pw-rain[data-lv="3"] { color: var(--nogo-t); } .pw-rain[data-lv="0"] { color: var(--go-t); }
 .pw-detail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .pw-detail div { display: flex; flex-direction: column; min-width: 0; }

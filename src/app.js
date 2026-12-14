@@ -236,6 +236,7 @@ let TRIPCANCELTIMER = null;
 // @include app/tyre-intelligence-view.js
 // @include app/engineering-cockpit.js
 // @include app/engineering-cockpit-view.js
+// @include app/france-situation.js
 // @include app/trip-view.js
 // @include app/trip-day-view.js
 // @include app/loan-view.js

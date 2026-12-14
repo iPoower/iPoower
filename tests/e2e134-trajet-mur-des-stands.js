@@ -90,7 +90,7 @@ async function run(b, dev) {
 }
 (async () => {
   const b = await BR.launch();
-  try { await run(b, 'pc'); await run(b, 'iphone'); } finally { await b.close(); }
+  try { await run(b, 'pc'); await run(b, 'iphone'); await require('./lib/trip-route-map-qa').runRouteMapQA(b,check); } finally { await b.close(); }
   check('aucune erreur JavaScript', !errors.length, errors.join(' / '));
   console.log(rows.join('\n'));
   console.log(fail ? `❌ ${fail} contrôle(s) en échec` : `✅ ${rows.length} contrôles au vert`);

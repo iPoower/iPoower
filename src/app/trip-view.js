@@ -149,12 +149,16 @@ function tripPreflightHtml(route, car, origin, dest, departure) {
 // Onglet Trajet · « mur des stands » (19/11/2026) : état de la piste (risque global du trajet), tour du parcours (un point météo
 // par ligne, même lecture qu'« État de la route »), stratégie pneus et comparatif des voitures du MÊME trajet. Lecture seule :
 // rien n'est écrit, le formulaire existant reste la seule saisie. Point sélectionné = état de vue (PW).
+// @include app/trip-route-map.js
 const PW = { key: null, point: null };
-function tripWallHtml(t) {
+function tripTowerRows(t) {
+  if (!t) return [];
+  const sources = typeof f1WeatherSources === 'function' ? f1WeatherSources(t.seq) : { known: false, ageMin: null };
+  return F1Pure.routeTower(t.seq, { ageMin: sources.known ? sources.ageMin : null });
+}
+function tripWallHtml(t, rows = tripTowerRows(t), points = TripRouteMapCore.weatherPoints(t, rows)) {
   if (!t) return '<section class="pw-wall" aria-label="Mur des stands"><p class="sub">Aucun trajet programmé ni prévu : renseigne les paramètres de course pour lancer la lecture du parcours.</p></section>';
   const key = t.key || t.dep || null; if (PW.key !== key) { PW.key = key; PW.point = null; }
-  const sources = typeof f1WeatherSources === 'function' ? f1WeatherSources(t.seq) : { known: false, ageMin: null };
-  const rows = F1Pure.routeTower(t.seq, { ageMin: sources.known ? sources.ageMin : null });
   const risk = typeof tripRisk === 'function' ? tripRisk(t) : null, names = ['RAS', 'VIGILANCE', 'PRUDENCE', 'DANGER'];
   const lv = risk && Number.isInteger(risk.lv) ? risk.lv : null;
   const banner = lv == null ? '' : '<div class="pw-flag" role="status" data-lv="' + lv + '"><b>PISTE · ' + names[lv] + '</b><span>' + esc(risk.why || 'aucune cause identifiée sur ce trajet') + '</span></div>';
@@ -164,10 +168,13 @@ function tripWallHtml(t) {
   if (PW.point == null || PW.point >= rows.length) PW.point = rows.reduce((b, r, i) => r.level != null && (b == null || r.level > rows[b].level) ? i : b, null) ?? 0;
   const n = v => v == null ? '—' : f1(v), z = rows[PW.point];
   const vis = v => v == null ? '—' : v >= 1000 ? f1(v / 1000).replace(/,0$/, '') + ' km' : f0(v) + ' m';
-  const line = (r, i) => '<button type="button" class="pw-row" data-act="pw-point" data-i="' + i + '" aria-pressed="' + (i === PW.point) + '" aria-label="' +
-    esc('Point ' + (i + 1) + (r.name ? ', ' + r.name : '') + ', secteur ' + r.sector + (r.at ? ', passage ' + r.at : '') + (r.label ? ', ' + r.label : '')) + '">' +
-    '<i data-lv="' + (r.level == null ? 'x' : r.level) + '">S' + r.sector + '</i><span class="pw-pt"><b>' + esc(r.name || 'Point ' + (i + 1)) + '</b><small>' + (r.km != null ? 'km ' + f0(r.km) : '') + '</small></span>' +
-    '<span class="pw-mono">' + esc(r.at || '—') + '</span><span class="pw-mono">' + (r.T == null ? '—' : f0(r.T) + '°') + '</span><span class="pw-mono pw-rain" data-lv="' + (r.level == null ? 'x' : r.level) + '">' + (r.rain == null ? '—' : F1Pure.rainShown(r.rain)) + '</span></button>';
+  const line = (r, i) => {
+    const point = points[i], name = TripRouteMapCore.pointName(point,tripMunicipality(point));
+    return '<button type="button" class="pw-row" data-act="pw-point" data-i="' + i + '" aria-pressed="' + (i === PW.point) + '" aria-label="' +
+      esc('S' + (i + 1) + ', ' + name + ', secteur ' + r.sector + (r.at ? ', passage ' + r.at : '') + (r.label ? ', ' + r.label : '')) + '">' +
+      '<i data-sector="' + r.sector + '" data-lv="' + (r.level == null ? 'x' : r.level) + '">S' + (i + 1) + '</i><span class="pw-pt"><b title="' + esc(name) + '">' + esc(name) + '</b><small>' + esc([r.km != null ? 'km ' + f0(r.km) : '', r.label || 'Données insuffisantes'].filter(Boolean).join(' · ')) + '</small></span>' +
+      '<span class="pw-mono">' + esc(r.at || '—') + '</span><span class="pw-mono">' + (r.T == null ? '—' : f0(r.T) + '°') + '</span><span class="pw-mono pw-rain" data-lv="' + (r.level == null ? 'x' : r.level) + '">' + (r.rain == null ? '—' : F1Pure.rainShown(r.rain)) + '</span></button>';
+  };
   return '<section class="pw-wall" aria-label="Mur des stands">' + focus + banner + slots +
     '<div class="pw-tower"><div class="pw-tower-h"><b>TOUR DU PARCOURS</b><span>' + rows.length + ' point' + (rows.length > 1 ? 's' : '') + ' météo · prévu</span></div>' +
     '<div class="pw-cols" aria-hidden="true"><span>S</span><span>POINT</span><span>HEURE</span><span>AIR</span><span>PLUIE</span></div>' + rows.map(line).join('') +
@@ -190,7 +197,7 @@ function tripStrategyHtml(t, car) {
 }
 function renderTripView() {
   const el = $('#secTrip'); if (!el) return;
-  el.hidden = UI.view !== 'trajet'; if (el.hidden) return;
+  el.hidden = UI.view !== 'trajet'; if (el.hidden) { if(TRIP_MAP.slot)tripMapDetach(); return; }
   tripDraftInit();
   const current = appDay().nextDestination, existing = current && current.source === 'manual';
   const rec = tripSharedOrigin(), origin = tripOriginValue(), dest = tripDestinationValue();
@@ -212,10 +219,13 @@ function renderTripView() {
   const preflight = tripPreflightHtml(route, S.cars.find(c => c.id === TRIP_FORM.carId), origin, dest, dep);
   const radarTrip = tripDayFocusTrip() || current && APP_CONTEXT.trips.find(x => x.key === current.tripKey) || (!current && (APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip)) || null;
   const radarShell = `<div class="trip-radar">${routeRadarHtml(radarTrip)}</div>`;
+  const towerRows = tripTowerRows(radarTrip), towerPoints = TripRouteMapCore.weatherPoints(radarTrip, towerRows);
+  tripEnsureMunicipalities(towerPoints);
+  const routeMap = tripMapDraftModel(radarTrip, towerRows, origin, dest, current);
   const intelligence = tyreIntelligenceHtml(S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar(), 'trajet', CX && wxTrips(CX.m).find(t => current && t.id === current.tripKey) || null);
   // Briefing copilote : avec la stratégie, sous le mur du MÊME trajet (audit PC du 20/11 : dans le formulaire, il semblait
   // décrire le nouveau trajet à démarrer).
-  const wall = driveLateHtml() + mountDueHtml(S.cars, nowIn('Europe/Paris').slice(0, 10)) + tripWallHtml(radarTrip), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
+  const wall = driveLateHtml() + mountDueHtml(S.cars, nowIn('Europe/Paris').slice(0, 10)) + tripWallHtml(radarTrip, towerRows, towerPoints), strat = tripStrategyHtml(radarTrip, S.cars.find(c => c.id === TRIP_FORM.carId) || appActiveCar()) + tripBriefHtml(radarTrip);
   const html = `<div class="mod-h"><h2>TRAJET · MUR DES STANDS</h2><span class="src obs">contexte partagé Race Control</span></div>
     <div class="ln-slot">${loanFormHtml()}</div>
     <div class="pw-grid"><div class="pw-c">${wall}</div><div class="pw-s">${strat}</div><div class="pw-l"><div class="trip-form"><h3 class="pw-h">PARAMÈTRES DE COURSE</h3>
@@ -232,7 +242,7 @@ function renderTripView() {
         <label><input type="radio" name="tripWhen" data-trip-field="when" value="date" ${TRIP_FORM.when === 'date' ? 'checked' : ''}> Autre date</label>
       </div><div class="trip-time">${TRIP_FORM.when === 'date' ? `<label>Date<input type="date" id="tripDate" data-trip-field="date" value="${esc(TRIP_FORM.date)}"></label>` : ''}${TRIP_FORM.when !== 'now' ? `<label>Heure<input type="time" id="tripTime" data-trip-field="time" value="${esc(TRIP_FORM.time)}"></label>` : `<span class="sub">Départ immédiat · ${esc(dep.slice(11,16))}</span>`}</div></fieldset>
       <div class="trip-field"><label class="trip-label" for="tripCar">Véhicule</label><select id="tripCar" data-trip-field="car">${carOptions}</select></div>
-      ${TRIP_FORM.message ? `<p class="trip-message" role="status">${esc(TRIP_FORM.message)}</p>` : ''}${routeLine}${preflight}
+      ${TRIP_FORM.message ? `<p class="trip-message" role="status">${esc(TRIP_FORM.message)}</p>` : ''}${routeLine}<div class="trip-map-slot"></div>${preflight}
       <div class="trip-actions"><button class="btn pri trip-main" data-act="trip-plan">${immediate ? 'DÉMARRER LE TRAJET' : existing ? 'METTRE À JOUR LE TRAJET' : 'PROGRAMMER LE TRAJET'}</button>
       ${existing ? '<button class="btn" data-act="trip-plan-cancel">Annuler le trajet</button>' : ''}</div>
     </div></div><div class="pw-r">${radarShell}<div class="trip-intelligence">${intelligence}</div></div></div>`;
@@ -242,7 +252,7 @@ function renderTripView() {
   if (el._tripControlsHTML === controlsHTML && el.querySelector('.trip-form')) {
     const previous = el.querySelector('.trip-route-state');
     if (previous) { if (previous.outerHTML !== routeLine) previous.outerHTML = routeLine; }
-    else if (routeLine) el.querySelector('.trip-actions').insertAdjacentHTML('beforebegin', routeLine);
+    else if (routeLine) el.querySelector('.trip-map-slot').insertAdjacentHTML('beforebegin', routeLine);
     const preflightPanel = el.querySelector('.trip-preflight');
     if (preflightPanel && preflightPanel.outerHTML !== preflight) preflightPanel.outerHTML = preflight;
     const radarPanel = el.querySelector('.trip-radar');
@@ -259,6 +269,7 @@ function renderTripView() {
   } else {
     const active = document.activeElement;
     const focus = active && el.contains(active) && active.id ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection } : null;
+    if(TRIP_MAP.slot)tripMapDetach();
     el.innerHTML = html;
     const next = focus && document.getElementById(focus.id);
     if (next && el.contains(next)) {
@@ -266,6 +277,7 @@ function renderTripView() {
       if (Number.isInteger(focus.start) && typeof next.setSelectionRange === 'function') next.setSelectionRange(focus.start, focus.end, focus.direction || 'none');
     }
   }
+  tripMapRender(el.querySelector('.trip-map-slot'),routeMap,dest);
   const panel = el.querySelector('.trip-intelligence'); if (panel) uxRestoreFocus(panel, null);
   const radarMounted = el.querySelector('.trip-radar'); if (radarMounted) radarMounted._radarHTML = radarShell;
   el._tripControlsHTML = controlsHTML;
@@ -389,10 +401,12 @@ document.addEventListener('input', e => {
       // Effacer aussi le DOM immédiatement, sans rerendre le formulaire (focus et curseur conservés).
       e.target.closest('.trip-field')?.querySelector('.trip-suggestions')?.replaceChildren();
       e.target.closest('.trip-field')?.querySelector('.trip-selected')?.remove();
+      tripMapRender(e.target.closest('#secTrip')?.querySelector('.trip-map-slot'),null,null);
       const b = e.target.closest('.trip-field')?.querySelector('[data-act=trip-dest-search]'); if (b) b.textContent = 'Rechercher'; }
   } else if (e.target && e.target.id === 'tripOriginQ') {
     if (e.target.value !== TRIP_FORM.originQuery) { TRIP_FORM.originQuery = e.target.value; TRIP_FORM.originGen++; TRIP_FORM.originSearching = null; TRIP_FORM.originHit = null; TRIP_FORM.originResults = [];
       e.target.closest('.trip-field')?.querySelector('.trip-suggestions')?.replaceChildren();
+      tripMapRender(e.target.closest('#secTrip')?.querySelector('.trip-map-slot'),null,tripDestinationValue());
       const b = e.target.closest('.trip-field')?.querySelector('[data-act=trip-origin-search]'); if (b) b.textContent = 'Rechercher'; }
   }
 });
