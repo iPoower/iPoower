@@ -236,6 +236,7 @@ let TRIPCANCELTIMER = null;
 // @include app/tyre-intelligence-view.js
 // @include app/engineering-cockpit.js
 // @include app/engineering-cockpit-view.js
+// @include app/france-situation.js
 // @include app/trip-view.js
 // @include app/trip-day-view.js
 // @include app/loan-view.js
@@ -918,7 +919,7 @@ function vigiBlock() {
   return `<div class="note lvx"><b>VIGILANCE ${esc((S.dept.name || S.dept.code).toUpperCase())}</b><span>${body} Référence officielle : ${link}</span></div>`;
 }
 // résultats normalisés : même département (code + nom), commune et code postal quelle que soit la source (audit A05)
-async function geocode(q) { return (await GeoSearch.search(q, fetchJSON)).map(h => ({ ...h, ...frAdmin(h) })); }
+async function geocode(q, from = null) { return (await GeoSearch.search(q, fetchJSON, from)).map(h => ({ ...h, ...frAdmin(h) })); }
 
 /* ---------- formats ---------- */
 const hmLocal = ms => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -4659,6 +4660,7 @@ document.addEventListener('click', async e => {
   if (a === 'cal-origin-apply') { await calendarOriginApply(); return; }
   if (a === 'trip-dest-search') { await tripSearch('destination', t); return; }
   if (a === 'trip-origin-search') { await tripSearch('origin', t); return; }
+  if (a === 'trip-dest-locate') { tripLocateDestination(t); return; }
   if (a === 'trip-dest-pick') { tripPick('destination', t.dataset.i); return; }
   if (a === 'trip-origin-pick') { tripPick('origin', t.dataset.i); return; }
   if (a === 'trip-dest-known') { tripPickKnown(t.dataset.id); return; }

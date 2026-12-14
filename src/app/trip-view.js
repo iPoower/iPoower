@@ -2,8 +2,9 @@
  * Aucune state machine parallèle : nextDestination + activeCarId restent la vérité.
  */
 // @include app/route-radar.js
+// @include app/trip-search-situation.js
 const TRIP_FORM = {
-  bound: null, activeCarSeed: null, destinationId: null, destinationHit: null, destinationQuery: '', destinationResults: [],
+  bound: null, activeCarSeed: null, destinationId: null, destinationHit: null, destinationQuery: '', destinationResults: [], destPreview: null,
   originMode: null, originHit: null, originQuery: '', originResults: [], when: 'now', date: '', time: '', carId: null,
   message: '', destGen: 0, originGen: 0
 };
@@ -57,7 +58,7 @@ function tripDraftInit(force = false) {
   TRIP_FORM.destinationHit = manual && manual.destinationPoint ? { ...manual.destinationPoint } : null;
   const knownDest = TRIP_FORM.destinationId && locById(TRIP_FORM.destinationId);
   TRIP_FORM.destinationQuery = TRIP_FORM.destinationHit ? (TRIP_FORM.destinationHit.address || TRIP_FORM.destinationHit.name) : knownDest ? knownDest.name : '';
-  TRIP_FORM.destinationResults = [];
+  TRIP_FORM.destinationResults = []; TRIP_FORM.destPreview = null;
   TRIP_FORM.originMode = manual && manual.originPoint ? (manual.originPoint.provider === 'GPS navigateur' ? '__gps' : '__manual') : manual && manual.originId || rec.mode;
   TRIP_FORM.originHit = manual && manual.originPoint ? { ...manual.originPoint } : !manual && rec.hit ? { ...rec.hit } : null;
   TRIP_FORM.originQuery = TRIP_FORM.originHit && TRIP_FORM.originHit.provider !== 'GPS navigateur' ? (TRIP_FORM.originHit.address || TRIP_FORM.originHit.name) : '';
@@ -199,7 +200,7 @@ function renderTripView() {
   if (appCurrentGps() || TRIP_FORM.originMode === '__gps') opts.push(['__gps', '📍 Ma position']);
   points.forEach(p => opts.push([p.id, (p.kind === 'work' ? '🏢 ' : p.kind === 'home' ? '🏠 ' : '📌 ') + p.name]));
   opts.push(['__manual', '⌨️ Adresse manuelle']);
-  const resultButtons = (TRIP_FORM.destinationResults || []).map((h, i) => `<button class="trip-suggestion" data-act="trip-dest-pick" data-i="${i}"><b>${esc(h.name)}</b><span>${esc(h.sub || h.address || '')}</span><small>${esc(h.provider || '')}${h.precision ? ' · ' + esc(h.precision) : ''}</small></button>`).join('');
+  const resultButtons = tripDestinationSuggestions(origin);
   const originButtons = (TRIP_FORM.originResults || []).map((h, i) => `<button class="trip-suggestion" data-act="trip-origin-pick" data-i="${i}"><b>${esc(h.name)}</b><span>${esc(h.sub || h.address || '')}</span><small>${esc(h.provider || '')}</small></button>`).join('');
   const quick = tripKnownDestinations().slice(0, 5).map(p => `<button class="chip" data-act="trip-dest-known" data-id="${esc(p.id)}" aria-pressed="${TRIP_FORM.destinationId === p.id}">${p.kind === 'work' ? '🏢' : p.kind === 'home' ? '🏠' : '📌'} ${esc(p.name)}</button>`).join('');
   const carOptions = `<option value="" ${TRIP_FORM.carId ? '' : 'selected'}>— Voiture du trajet à choisir —</option>` + S.cars.map(c => `<option value="${esc(c.id)}" ${TRIP_FORM.carId === c.id ? 'selected' : ''}>${esc(c.name || c.short || c.id)}</option>`).join('');
@@ -269,6 +270,7 @@ function renderTripView() {
   const panel = el.querySelector('.trip-intelligence'); if (panel) uxRestoreFocus(panel, null);
   const radarMounted = el.querySelector('.trip-radar'); if (radarMounted) radarMounted._radarHTML = radarShell;
   el._tripControlsHTML = controlsHTML;
+  tripApplyDestinationPreview(el);
 }
 // « Bien arrivé » dans l'onglet Trajet (retour du 19/11, app iPhone) : trajet parti et arrivé depuis moins de 3 h, non clos,
 // quelle que soit la destination (domicile, travail, agenda, adresse saisie). La confirmation passe par la MÊME machine que
@@ -326,30 +328,31 @@ async function tripSearch(kind, button) {
   TRIP_FORM[pendingKey] = q;
   if (button) button.textContent = 'Recherche…';
   try {
-    const out = await geocode(q);
+    const out = await geocode(q, origin ? null : tripOriginValue());
     if (!current()) return;
-    if (origin) TRIP_FORM.originResults = out; else TRIP_FORM.destinationResults = out;
+    if (origin) TRIP_FORM.originResults = out; else { TRIP_FORM.destinationResults = out; TRIP_FORM.destPreview = null; }
     TRIP_FORM.message = out.length ? '' : 'Aucun résultat : vérifie numéro, rue, ville et code postal.';
   } catch (e) {
     if (!current()) return;
     TRIP_FORM.message = 'Recherche impossible pour le moment.';
   } finally {
-    if (TRIP_FORM[pendingKey] === q) TRIP_FORM[pendingKey] = null;
+    if (gen === TRIP_FORM[genKey] && TRIP_FORM[pendingKey] === q) TRIP_FORM[pendingKey] = null;
     if (current()) renderTripView();
   }
 }
 function tripPick(kind, index) {
   const list = kind === 'origin' ? TRIP_FORM.originResults : TRIP_FORM.destinationResults, h = list[+index]; if (!h) return;
-  if (kind === 'origin') { TRIP_FORM.originGen++; TRIP_FORM.originHit = h; TRIP_FORM.originQuery = h.address || h.name; TRIP_FORM.originResults = []; }
-  else { TRIP_FORM.destGen++; TRIP_FORM.destinationHit = h; TRIP_FORM.destinationId = null; TRIP_FORM.destinationQuery = h.address || h.name; TRIP_FORM.destinationResults = []; }
+  if (kind === 'origin') { TRIP_FORM.originGen++; TRIP_FORM.originHit = h; TRIP_FORM.originQuery = h.address || h.name; TRIP_FORM.originResults = []; tripClearDestinationResults(); }
+  else { TRIP_FORM.destGen++; TRIP_FORM.destinationHit = h; TRIP_FORM.destinationId = null; TRIP_FORM.destinationQuery = h.address || h.name; TRIP_FORM.destinationResults = []; TRIP_FORM.destPreview = null; }
   TRIP_FORM.message = ''; renderTripView();
 }
 function tripPickKnown(id) {
   const p = locById(id); if (!p) return;
-  TRIP_FORM.destGen++; TRIP_FORM.destinationId = id; TRIP_FORM.destinationHit = null; TRIP_FORM.destinationQuery = p.name; TRIP_FORM.destinationResults = []; TRIP_FORM.message = ''; renderTripView();
+  TRIP_FORM.destGen++; TRIP_FORM.destinationId = id; TRIP_FORM.destinationHit = null; TRIP_FORM.destinationQuery = p.name; TRIP_FORM.destinationResults = []; TRIP_FORM.destPreview = null; TRIP_FORM.message = ''; renderTripView();
 }
 function tripFieldChanged(target) {
   tripCaptureForm();
+  if (target.dataset.tripField === 'origin') tripClearDestinationResults();
   if (target.dataset.tripField === 'origin' && TRIP_FORM.originMode !== '__manual') { TRIP_FORM.originGen++; TRIP_FORM.originHit = null; TRIP_FORM.originResults = []; TRIP_FORM.originQuery = ''; }
   // Une voiture choisie ici est un choix explicite : elle devient la voiture active, enregistrée tout de suite comme
   // « Choisir pour mes trajets » du Garage (une seule vérité). « — à choisir — » ne retire jamais la voiture active.
@@ -385,13 +388,13 @@ function tripCancelPlan() {
 }
 document.addEventListener('input', e => {
   if (e.target && e.target.id === 'tripDestQ') {
-    if (e.target.value !== TRIP_FORM.destinationQuery) { TRIP_FORM.destinationQuery = e.target.value; TRIP_FORM.destGen++; TRIP_FORM.destSearching = null; TRIP_FORM.destinationId = null; TRIP_FORM.destinationHit = null; TRIP_FORM.destinationResults = [];
+    if (e.target.value !== TRIP_FORM.destinationQuery) { TRIP_FORM.destinationQuery = e.target.value; TRIP_FORM.destGen++; TRIP_FORM.destSearching = null; TRIP_FORM.destinationId = null; TRIP_FORM.destinationHit = null; TRIP_FORM.destinationResults = []; TRIP_FORM.destPreview = null;
       // Effacer aussi le DOM immédiatement, sans rerendre le formulaire (focus et curseur conservés).
       e.target.closest('.trip-field')?.querySelector('.trip-suggestions')?.replaceChildren();
       e.target.closest('.trip-field')?.querySelector('.trip-selected')?.remove();
       const b = e.target.closest('.trip-field')?.querySelector('[data-act=trip-dest-search]'); if (b) b.textContent = 'Rechercher'; }
   } else if (e.target && e.target.id === 'tripOriginQ') {
-    if (e.target.value !== TRIP_FORM.originQuery) { TRIP_FORM.originQuery = e.target.value; TRIP_FORM.originGen++; TRIP_FORM.originSearching = null; TRIP_FORM.originHit = null; TRIP_FORM.originResults = [];
+    if (e.target.value !== TRIP_FORM.originQuery) { TRIP_FORM.originQuery = e.target.value; TRIP_FORM.originGen++; TRIP_FORM.originSearching = null; TRIP_FORM.originHit = null; TRIP_FORM.originResults = []; tripClearDestinationResults(true);
       e.target.closest('.trip-field')?.querySelector('.trip-suggestions')?.replaceChildren();
       const b = e.target.closest('.trip-field')?.querySelector('[data-act=trip-origin-search]'); if (b) b.textContent = 'Rechercher'; }
   }
