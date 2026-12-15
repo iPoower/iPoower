@@ -1,7 +1,7 @@
 // Onglet Départ (27/11/2026), données FICTIVES, iPhone puis PC. Le propriétaire roule avec CarPlay : par défaut, l'onglet
 // ne guide plus, il donne le verdict du trajet et LANCE Plans (affiché par CarPlay). Le mode EN DIRECT reste disponible
 // derrière la préférence de l'appareil « EN DIRECT (sans CarPlay) » (twrc.drive.live, jamais synchronisée).
-// Contrôles : libellé « Départ » lisible à 414 et 375 px ; aucun bouton EN DIRECT ; « Lancer dans Plans » en premier, lien
+// Contrôles : onglets Veille/Départ masqués à 320/375/414 px ; vue Départ conservée ; « Lancer dans Plans » en premier, lien
 // exact, aucune requête avant l'appui ; lieu enregistré jamais envoyé (favori Waze) ; aucune ouverture plein écran après
 // « Partir maintenant » ; sans trajet, renvoi vers Trajet ; arrivée à confirmer par la même clôture que la feuille de route ;
 // réglage EN DIRECT aller-retour, conservé au rechargement, propre à l'appareil.
@@ -10,7 +10,7 @@ const { session, BR, errors } = require('./lib/context-session');
 let fail = 0; const rows = [], check = (n, ok, d) => { rows.push((ok ? '✅ ' : '❌ ') + n + (ok || !d ? '' : ' · ' + String(d).slice(0, 700))); if (!ok) fail++; };
 const ADDR = '12 rue de l’Exemple, 00000 Lieu fictif B', ENC = encodeURIComponent(ADDR);
 const GUIDE = /(^|\.)(waze\.com|apple\.com|google\.com)$/;
-const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]')].map(b => { const r = b.getBoundingClientRect();
+const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]:not([hidden])')].map(b => { const r = b.getBoundingClientRect();
   return { v: b.dataset.v, text: b.textContent.replace(/\s+/g, ' ').trim().replace(/^\S+\s/, ''), h: Math.round(r.height), w: Math.round(r.width), clip: b.scrollWidth > b.clientWidth + 1 }; }));
 const look = p => p.evaluate(() => {
   const r = document.getElementById('secGps'), q = s => r && r.querySelector(s), main = q('[data-gps=launch] .gps-go');
@@ -32,24 +32,24 @@ async function run(b, dev) {
   await p.emulateMedia({ reducedMotion: 'reduce' }); await s.settle(4);
   const pref = await p.evaluate(() => ({ live: driveLivePref(), stored: lsGet('twrc.drive.live'), device: SyncMerge.device('twrc.drive.live') }));
   check(`${dev} · par défaut : mode EN DIRECT masqué, préférence propre à l’appareil (jamais synchronisée)`, !pref.live && pref.stored === null && pref.device, JSON.stringify(pref));
-  // Barre d'onglets : « Départ » à la place de « GPS », lisible sur téléphone.
-  if (dev === 'iphone') for (const w of [414, 375]) {
+  // Barre allégée : Veille et Départ masqués, les cinq autres onglets restent lisibles.
+  if (dev === 'iphone') for (const w of [414, 375, 320]) {
     await p.setViewportSize({ width: w, height: 860 }); await s.settle(1);
-    const t = await tabs(p), d = t.find(x => x.v === 'gps');
-    check(`${dev} ${w} px · onglet « Départ » (raccourci 4), cible ≥ 44 px, aucun libellé coupé`, !!d && d.text === 'Départ' && d.h >= 44 && d.w >= 44 && t.every(x => !x.clip), JSON.stringify(t));
+    const t = await tabs(p);
+    check(`${dev} ${w} px · Veille et Départ masqués, cinq onglets lisibles et cibles ≥ 44 px`, JSON.stringify(t.map(x => x.v)) === JSON.stringify(['meteo', 'pneus', 'trajet', 'garage', 'analyse']) && await p.locator('#viewSeg [data-v=gps]').isHidden() && await p.locator('#viewSeg [data-v=live]').isHidden() && t.every(x => x.h >= 44 && x.w >= 44 && !x.clip), JSON.stringify(t));
   }
-  // Recette R4-04b (27/11) : sur PC (≥ 1200 px, souris), les sept onglets (Live compris, 03/12) tiennent dans la colonne sans être coupés.
+  // Sur PC (≥ 1200 px, souris), les cinq onglets visibles tiennent dans la colonne sans être coupés.
   if (dev === 'pc') { for (const w of [1280, 1440, 1920, 2560]) {
     await p.setViewportSize({ width: w, height: 1000 }); await s.settle(1);
     const t = await tabs(p), bar = await p.evaluate(() => { const seg = document.querySelector('#viewSeg .seg.view'), r = seg.getBoundingClientRect();
       return { over: seg.scrollWidth - seg.clientWidth, out: [...seg.querySelectorAll('button')].filter(b => b.getBoundingClientRect().right > r.right + 1).map(b => b.textContent.trim()) }; });
-    check(`${dev} ${w} px · sept onglets entiers (« Analyse » compris), aucun débordement, cibles ≥ 44 px`, t.length === 7 && t.every(x => !x.clip && x.h >= 44) && bar.over <= 1 && !bar.out.length, JSON.stringify({ t, bar }));
+    check(`${dev} ${w} px · cinq onglets entiers (« Analyse » compris), aucun débordement, cibles ≥ 44 px`, t.length === 5 && t.every(x => !x.clip && x.h >= 44) && bar.over <= 1 && !bar.out.length, JSON.stringify({ t, bar }));
   } await p.setViewportSize({ width: 1280, height: 800 }); await s.settle(1); }
   // Trajet vers une adresse NON enregistrée : verdict, puis « Lancer dans Plans ».
   await p.evaluate(A => { S.work.days = []; appSetDayType('off'); saveSettings(); const [o] = S.locs, pt = { id: 'fictif-b', name: 'Lieu fictif B', address: A, lat: +(o.lat + 0.27).toFixed(5), lon: +(o.lon + 0.01).toFixed(5) };
     appProgramManualTrip({ originId: o.id, originPoint: null, destinationId: null, destinationPoint: pt, dep: liveNow().slice(0, 16), carId: S.cars[0].id }); rebuild(); renderAll(); }, ADDR);
   await s.settle(12);
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(2);
+  await p.evaluate(() => chooseView('gps')); await s.settle(2);
   const g = await look(p);
   check(`${dev} · onglet Départ affiché, titre « Départ », aucun bouton EN DIRECT (Démarrer, Rouler sans destination)`, g.shown && g.h2 === 'Départ' && /^Départ/.test(g.label || '') && g.live === 0 && g.over <= 1, JSON.stringify(g));
   check(`${dev} · verdict du trajet en une ligne avant de partir (« ${g.verdict} »)`, /^Verdict du trajet : (RAS|VIGILANCE|PRUDENCE|DANGER|INDÉTERMINÉ) · .*pneus .* · .*gel/.test(g.verdict), g.verdict);
@@ -80,7 +80,7 @@ async function run(b, dev) {
   // Sans trajet dans les 3 h : renvoi vers l'onglet Trajet.
   const q = await session(b, { at: '2026-11-16T10:00:00+01:00', dev }), pq = q.p; await q.settle(4);
   await pq.evaluate(() => { S.work.days = []; appSetDayType('off'); saveSettings(); rebuild(); renderAll(); }); await q.settle(2);
-  await pq.locator('#viewSeg [data-v=gps]').click(); await q.settle(2);
+  await pq.evaluate(() => chooseView('gps')); await q.settle(2);
   const n = await look(pq);
   check(`${dev} · sans trajet dans les 3 h : « Préparer un trajet », aucun bouton EN DIRECT`, n.shown && n.none && n.live === 0 && !n.main, JSON.stringify(n));
   await pq.locator('#secGps [data-gps=none] .gps-go').click({ timeout: 3000 }).catch(() => {}); await q.settle(2);
@@ -88,15 +88,15 @@ async function run(b, dev) {
   // Réglage : EN DIRECT (sans CarPlay) puis retour à CarPlay ; conservé au rechargement.
   await pq.evaluate(() => { UI.view = 'gps'; renderAll(); }); await q.settle(1);
   await pq.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'drive-live'; b.dataset.v = '1'; document.body.appendChild(b); b.click(); b.remove(); }); await q.settle(2);
-  const on = await pq.evaluate(() => ({ stored: lsGet('twrc.drive.live'), tab: (document.querySelector('#viewSeg [data-v=gps]') || {}).textContent || '', h2: (document.querySelector('#secGps h2') || {}).textContent || '',
+  const on = await pq.evaluate(() => ({ stored: lsGet('twrc.drive.live'), tabHidden: document.querySelector('#viewSeg [data-v=gps]').hidden, tab: (document.querySelector('#viewSeg [data-v=gps]') || {}).textContent || '', h2: (document.querySelector('#secGps h2') || {}).textContent || '',
     live: document.querySelectorAll('#secGps [data-act=drive-free], #secGps [data-act=drive-open]').length }));
-  check(`${dev} · réglage « EN DIRECT (sans CarPlay) » : onglet « GPS », cockpit de nouveau accessible`, on.stored === '1' && /GPS/.test(on.tab) && /EN DIRECT/.test(on.h2) && on.live >= 1, JSON.stringify(on));
+  check(`${dev} · réglage « EN DIRECT (sans CarPlay) » : onglet toujours masqué, cockpit conservé`, on.stored === '1' && on.tabHidden && /GPS/.test(on.tab) && /EN DIRECT/.test(on.h2) && on.live >= 1, JSON.stringify(on));
   await pq.evaluate(async () => { await window.TWRC_VAULT.flush(); }); await pq.reload(); await q.settle(8);
   await pq.evaluate(() => { UI.view = 'gps'; renderAll(); }); await q.settle(1);
-  check(`${dev} · rechargement : préférence EN DIRECT conservée`, await pq.evaluate(() => driveLivePref() && /EN DIRECT/.test((document.querySelector('#secGps h2') || {}).textContent || '')));
+  check(`${dev} · rechargement : préférence EN DIRECT conservée et onglet toujours masqué`, await pq.evaluate(() => driveLivePref() && document.querySelector('#viewSeg [data-v=gps]').hidden && document.querySelector('#viewSeg [data-v=live]').hidden && /EN DIRECT/.test((document.querySelector('#secGps h2') || {}).textContent || '')));
   await pq.evaluate(() => { const b = document.createElement('button'); b.dataset.act = 'drive-live'; b.dataset.v = '0'; document.body.appendChild(b); b.click(); b.remove(); }); await q.settle(2);
-  const off = await pq.evaluate(() => ({ stored: lsGet('twrc.drive.live'), tab: (document.querySelector('#viewSeg [data-v=gps]') || {}).textContent || '', h2: (document.querySelector('#secGps h2') || {}).textContent || '' }));
-  check(`${dev} · retour à « CarPlay : Plans guide » : onglet « Départ »`, off.stored === '0' && /Départ/.test(off.tab) && off.h2 === 'Départ', JSON.stringify(off));
+  const off = await pq.evaluate(() => ({ stored: lsGet('twrc.drive.live'), tabHidden: document.querySelector('#viewSeg [data-v=gps]').hidden, tab: (document.querySelector('#viewSeg [data-v=gps]') || {}).textContent || '', h2: (document.querySelector('#secGps h2') || {}).textContent || '' }));
+  check(`${dev} · retour à « CarPlay : Plans guide » : onglet Départ toujours masqué`, off.stored === '0' && off.tabHidden && /Départ/.test(off.tab) && off.h2 === 'Départ', JSON.stringify(off));
   await q.c.close();
   // Arrivée non détectée (aller fictif 06:30 → 07:10, il est 08:10) : confirmation depuis l'onglet Départ, même clôture.
   const a = await session(b, { at: '2026-11-16T08:10:00+01:00', dev }), pa = a.p; await a.settle(4);

@@ -98,8 +98,8 @@ SUITE.push(['test_wear_consistency.js', 'usure : seuil unique, essieu, fraîcheu
 SUITE.push(['test_f1_pure.js', 'F1 Pure : six moteurs prudents, sans invention ni mutation', false],
   ['e2e70-f1-pure.js', 'F1 Pure : modules OFF par défaut, activation et rechargement PC/iPhone', true]);
 SUITE.push(['test_garage.js', 'Garage : fiches techniques canoniques, relevés, plans hiver, sources et invariants', false],
-  ['e2e71-garage.js', 'Garage : navigation 7 onglets, données véhicules et état, réglages, reload et offline PC/iPhone', true]);
-SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : sept onglets (dont Veille), détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
+  ['e2e71-garage.js', 'Garage : navigation allégée, vues conservées, données véhicules et état, réglages, reload et offline PC/iPhone', true]);
+SUITE.push(['e2e72-mobile-ux.js', 'UX mobile : cinq onglets visibles, vues Veille/Départ conservées, détails accessibles, focus, petits écrans, rechargement, données et hors ligne', true]);
 SUITE.push(['e2e73-weekly-login.js', 'sécurité iPhone/PC : session 7 jours en IndexedDB, révocation, expiration et refus', true]);
 SUITE.push(['test_route_radar.js', 'Route Radar : points réels, ETA, couverture, fraîcheur et absence de mutation', false],
   ['e2e80-route-radar.js', 'Route Radar PC/iPhone : points météo, replis, annulation, offline, focus et zéro nouvelle requête', true]);
@@ -122,7 +122,7 @@ SUITE.push(['test_ux_mobile.js', 'UX mobile lot 1 : aucun texte sous 11 px, band
 SUITE.push(['test_live_route.js', 'Live Route : géométrie, progression, GPS périmé/imprécis, secteurs et prévisions ponctuelles', false]);
 // 08/12/2026 : l'onglet Live affiche l'écran de veille météo ; e2e81 (cockpit Live) et e2e164 (Live 3D) couvraient la vue retirée.
 SUITE.push(['test_veille.js', 'Écran de veille : moment de la journée, scène du ciel, pluie à 2 h, fraîcheur, horloge-pluie, conseil de départ, feux, stations et ruban du temps (cœur pur)', false],
-  ['e2e166-veille.js', 'Écran de veille PC/iPhone : onglet Veille, même température que Météo, position du PC, mise à jour toute seule, horloge-pluie et ruban du temps, lecture à 3 m, fond animé et animation réduite, ancienne vue jamais chargée, aucun lieu, 320 px', true]);
+  ['e2e166-veille.js', 'Écran de veille PC/iPhone : onglet Veille masqué, même température que Météo, position du PC, mise à jour toute seule, horloge-pluie et ruban du temps, lecture à 3 m, fond animé et animation réduite, ancienne vue jamais chargée, aucun lieu, 320 px', true]);
 SUITE.push(['test_bulletin.js', 'Bulletin pour l’assistant : champs fermés, validité, garde-fou lieux, chaussée = roadWet, écriture Drive limitée au dossier du bulletin, jeton interne', false],
   ['e2e165-bulletin.js', 'Bulletin pour l’assistant PC/iPhone : désactivé par défaut, un seul Google Doc réécrit, hors dossier de synchro, même niveau et chaussée que l’écran, échec visible, jamais bloquant', true]);
 SUITE.push(['test_sync_merge.js', 'fusion PC ↔ iPhone (étape 1) : journal cumulatif, relevés additifs, réglages par chemin sans arbitrage d’horloge, état de l’appareil jamais importé', false]);
@@ -237,7 +237,7 @@ SUITE.push(['e2e147-en-direct-guidage.js', 'Mode « EN DIRECT » v2 · guidage :
 SUITE.push(['e2e148-gps-voiture-libre.js', 'GPS · ouverture : sans trajet, choix de la voiture d’abord (rien d’écrit avant), trajet libre (km au GPS, ni feux ni guidage, compteur sur appui), destination via le Trajet ; trajet programmé : EN DIRECT direct, iPhone et PC', true]);
 SUITE.push(['test_drive_alt.js', 'Altitude du parcours · module pur : points du profil hors lieux enregistrés, profil IGN, altitude interpolée, point haut devant, gel à son altitude', false]);
 SUITE.push(['e2e149-en-direct-altitude.js', 'Mode « EN DIRECT » · altitude : profil IGN hors lieux enregistrés, altitude à la position, point haut devant et température prévue à son altitude (gel mis en évidence), iPhone et PC', true]);
-SUITE.push(['e2e150-onglet-gps.js', 'Onglet GPS : 7 onglets lisibles à 414 et 375 px, sans trajet choix de la voiture puis « Rouler sans destination », avec trajet « Démarrer », plus de bouton EN DIRECT dans Trajet, raccourcis 1 à 6 et retour arrière, iPhone et PC', true]);
+SUITE.push(['e2e150-onglet-gps.js', 'Vue GPS : Veille/Départ masqués, cinq onglets lisibles à 320/375/414 px, sans trajet choix de la voiture puis « Rouler sans destination », avec trajet « Démarrer », plus de bouton EN DIRECT dans Trajet, raccourcis 1 à 6 et retour arrière, iPhone et PC', true]);
 SUITE.push(['test_guide_links.js', '« Guider avec… » · module pur : URL exactes des liens officiels Waze, Apple Plans et Google Maps (accents, lieu sans adresse, coordonnées seules), favoris Waze pour domicile et travail, aucun lien pour un lieu enregistré', false]);
 SUITE.push(['e2e151-guider-avec.js', '« Guider avec… » : onglet GPS, rappel du verdict, trois liens officiels exacts, aucune requête avant l’appui, lieu enregistré par favori Waze seulement, iPhone et PC', true]);
 SUITE.push(['e2e154-onglet-depart.js', 'Onglet Départ (CarPlay) : libellé lisible, verdict du trajet, « Lancer dans Plans » en premier avec lien exact, aucune requête avant l’appui, lieu enregistré par favori Waze, plus d’ouverture EN DIRECT automatique, renvoi vers Trajet, arrivée à confirmer, réglage EN DIRECT de l’appareil conservé, iPhone et PC', true]);

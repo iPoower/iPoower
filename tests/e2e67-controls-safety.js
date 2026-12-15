@@ -29,9 +29,10 @@ const snapshot = p => p.evaluate(() => JSON.stringify({ settings: S, place: PLAC
         S.calib = [{ t: '2026-10-07T07:00', loc: 'home', kind: 'ice', Tr: 2, T: 3 }];
         S.cars[0].name = 'Véhicule personnalisé test'; saveSettings(); UI.dir = 'go'; renderAll();
       });
-      await check(dev + ' · sept onglets : identifiants HTML uniques avec Réglages ouverts', async () => {
+      await check(dev + ' · sept vues, dont deux masquées : identifiants HTML uniques avec Réglages ouverts', async () => {
         for (const view of ['meteo', 'pneus', 'trajet', 'live', 'gps', 'garage', 'analyse']) {
-          await p.locator('#viewSeg [data-act=view][data-v=' + view + ']').click();
+          if (['live', 'gps'].includes(view)) await p.evaluate(v => chooseView(v), view);
+          else await p.locator('#viewSeg [data-act=view][data-v=' + view + ']').click();
           await reveal(p, '#f-work-dep');
           const duplicates = await p.evaluate(() => {
             const ids = [...document.querySelectorAll('[id]')].map(x => x.id).filter(Boolean);

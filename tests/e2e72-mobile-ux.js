@@ -20,7 +20,9 @@ async function run(browser, width, dev) {
     await s.settle(4);
     const source = await p.evaluate(() => JSON.stringify({ cars: S.cars, work: S.work }));
     await check(label + ' · navigation familière', async () => {
-      assert.deepEqual(await p.locator('#viewSeg [data-v]').evaluateAll(xs => xs.map(x => x.dataset.v)), views);
+      assert.deepEqual(await p.locator('#viewSeg [data-v]:not([hidden])').evaluateAll(xs => xs.map(x => x.dataset.v)), ['meteo', 'pneus', 'trajet', 'garage', 'analyse']);
+      assert(await p.locator('#viewSeg [data-v=live]').isHidden());
+      assert(await p.locator('#viewSeg [data-v=gps]').isHidden());
     });
     const metrics = [];
     await check(label + ' · détails de confiance au toucher, commande stable après ouverture', async () => {
@@ -39,7 +41,8 @@ async function run(browser, width, dev) {
       }
     });
     for (const view of views) {
-      await press('#viewSeg [data-v=' + view + ']'); await s.settle(2);
+      if (['live', 'gps'].includes(view)) await p.evaluate(v => chooseView(v), view);
+      else await press('#viewSeg [data-v=' + view + ']'); await s.settle(2);
       // Le défilement doux CSS est asynchrone sur WebKit : mesurer le haut de page au repos.
       await p.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
       await p.waitForFunction(() => Math.abs(window.scrollY) <= 1);
@@ -126,7 +129,11 @@ async function run(browser, width, dev) {
       assert.equal(await p.evaluate(() => UI.view), 'analyse');
       assert.equal(await p.evaluate(() => JSON.stringify({ cars: S.cars, work: S.work })), source);
       await s.c.setOffline(true);
-      for (const view of views) { await press('#viewSeg [data-v=' + view + ']'); await s.settle(1); assert(await p.locator(root[view]).isVisible()); await overflow(p); }
+      for (const view of views) {
+        if (['live', 'gps'].includes(view)) await p.evaluate(v => chooseView(v), view);
+        else await press('#viewSeg [data-v=' + view + ']');
+        await s.settle(1); assert(await p.locator(root[view]).isVisible()); await overflow(p);
+      }
     });
     fs.writeFileSync(path.join(process.env.SP, 'place-ux-' + width + '.json'), JSON.stringify({ browser: BR.NAME, width, metrics, physicalDevice: false }, null, 2));
   } finally { await s.c.close(); }

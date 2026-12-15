@@ -1,5 +1,5 @@
 // Onglet GPS (21/11/2026), données FICTIVES, iPhone puis PC, GPS simulé.
-// 7 onglets (Météo, Pneus, Trajet, Veille (ex-Live), GPS, Garage, Analyse) lisibles à 414 et 375 px (cibles ≥ 44 px, aucun libellé coupé) ;
+// 5 onglets visibles (Météo, Pneus, Trajet, Garage, Analyse), Veille et GPS masqués, à 320/375/414 px ;
 // SANS trajet : onglet GPS → choix de la voiture → « Rouler sans destination » → cockpit EN DIRECT ;
 // AVEC trajet : onglet GPS → carte du trajet → « Démarrer » → cockpit sur CE trajet ; l'onglet Trajet n'a plus de bouton
 // EN DIRECT ; raccourcis 1 à 6 et retour arrière.
@@ -8,8 +8,8 @@ const path = require('path');
 const { session, BR, errors } = require('./lib/context-session');
 let fail = 0; const rows = [], check = (n, ok, d) => { rows.push((ok ? '✅ ' : '❌ ') + n + (ok || !d ? '' : ' · ' + String(d).slice(0, 700))); if (!ok) fail++; };
 const PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const LABELS = ['Météo', 'Pneus', 'Trajet', 'Veille', 'GPS', 'Garage', 'Analyse'];
-const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]')].map(b => { const r = b.getBoundingClientRect();
+const LABELS = ['Météo', 'Pneus', 'Trajet', 'Garage', 'Analyse'], KEYS = ['1', '2', '3', '6', '7'];
+const tabs = p => p.evaluate(() => [...document.querySelectorAll('#viewSeg [data-act=view]:not([hidden])')].map(b => { const r = b.getBoundingClientRect();
   return { v: b.dataset.v, text: b.textContent.replace(/\s+/g, ' ').trim().replace(/^\S+\s/, ''), key: b.getAttribute('aria-keyshortcuts'), w: Math.round(r.width), h: Math.round(r.height), clip: b.scrollWidth > b.clientWidth + 1 }; }));
 async function run(b, dev) {
   const s = await session(b, { at: '2026-11-16T10:00:00+01:00', dev }), p = s.p;
@@ -22,11 +22,11 @@ async function run(b, dev) {
     return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ routes: [{ distance: d, duration: d / 15, geometry: { coordinates: co }, legs: [{ steps: [], annotation: { duration: co.slice(1).map(() => d / 300) } }] }] }) }); });
   await p.emulateMedia({ reducedMotion: 'reduce' }); await s.settle(4);
   // Barre d'onglets : ordre, raccourcis, lisibilité à 414 et 375 px (téléphone) ; captures pour le rapport.
-  if (dev === 'iphone') for (const w of [414, 375]) {
+  if (dev === 'iphone') for (const w of [414, 375, 320]) {
     await p.setViewportSize({ width: w, height: 860 }); await s.settle(1);
     const t = await tabs(p);
-    check(`${dev} ${w} px · 7 onglets dans l’ordre ${t.map(x => x.text).join(' · ')}, raccourcis 1 à 7, cibles ≥ 44 px, aucun libellé coupé (largeur ${Math.min(...t.map(x => x.w))} px au moins)`,
-      JSON.stringify(t.map(x => x.text)) === JSON.stringify(LABELS) && t.every((x, i) => x.key === String(i + 1) && x.h >= 44 && x.w >= 44 && !x.clip), JSON.stringify(t));
+    check(`${dev} ${w} px · 5 onglets visibles dans l’ordre ${t.map(x => x.text).join(' · ')}, raccourcis conservés, cibles ≥ 44 px, aucun libellé coupé (largeur ${Math.min(...t.map(x => x.w))} px au moins)`,
+      JSON.stringify(t.map(x => x.text)) === JSON.stringify(LABELS) && t.every((x, i) => x.key === KEYS[i] && x.h >= 44 && x.w >= 44 && !x.clip), JSON.stringify(t));
     if (process.env.SP) await p.locator('#viewSeg').screenshot({ path: path.join(process.env.SP, `onglets-${w}.png`) }).catch(() => {});
   }
   // SANS trajet dans les 3 h (jour de repos, aucun trajet programmé).
@@ -36,8 +36,8 @@ async function run(b, dev) {
   const tr = await p.evaluate(() => ({ live: document.querySelectorAll('#secTrip [data-act=drive-open], #secTrip [data-act=drive-gps], #secTripSummary [data-act=drive-open], #secTripSummary [data-act=drive-gps]').length,
     words: [...document.querySelectorAll('#secTrip button, #secTripSummary button')].filter(b => /EN DIRECT/.test(b.textContent)).length }));
   check(`${dev} · onglet Trajet : plus aucun bouton EN DIRECT (Trajet sert à préparer)`, tr.live === 0 && tr.words === 0, JSON.stringify(tr));
-  const tab = await p.locator('#viewSeg [data-v=gps]').click({ timeout: 5000 }).then(() => true, () => false); await s.settle(2);
-  if (!tab) { check(`${dev} · SANS trajet : onglet GPS présent dans la barre`, false, 'aucun onglet GPS'); await s.c.close(); return; }
+  check(`${dev} · Veille et GPS restent masqués en mode EN DIRECT`, await p.locator('#viewSeg [data-v=gps]').isHidden() && await p.locator('#viewSeg [data-v=live]').isHidden());
+  await p.evaluate(() => chooseView('gps')); await s.settle(2);
   const g = await p.evaluate(() => { const r = document.getElementById('secGps'); return { view: UI.view, shown: !!r && !r.hidden && r.getBoundingClientRect().height > 0, h: (r && r.querySelector('h3') || {}).textContent || '',
     cars: r ? [...r.querySelectorAll('[data-act=drive-car]')].map(x => [x.dataset.id, x.getAttribute('aria-pressed')]) : [], big: r ? [...r.querySelectorAll('[data-act=drive-car], [data-act=drive-free], [data-act=drive-dest]')].every(x => x.getBoundingClientRect().height >= 44) : false,
     trip: !!(r && r.querySelector('[data-gps=trip]')), others: [...document.querySelectorAll('.wrap .mod')].filter(m => m.id !== 'secGps' && m.id !== 'settings' && m.getBoundingClientRect().height > 0).map(m => m.id) }; });
