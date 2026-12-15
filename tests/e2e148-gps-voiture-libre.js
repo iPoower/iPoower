@@ -17,7 +17,7 @@ async function run(b, dev) {
     UI.view = 'trajet'; rebuild(); renderAll(); return { A: S.cars[0].id, B: S.cars[1].id, trip: typeof driveSoonTrip === 'function' ? !!driveSoonTrip() : !!(APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip), later: (APP_CONTEXT.snapshot.nextTrip || {}).dep || null }; });
   await s.settle(3);
   check(`${dev} · situation de départ : aucun trajet en cours ni dans les 3 h (prochain : ${ids.later || 'aucun'}, demain matin ne compte pas)`, !ids.trip && (!ids.later || ids.later.slice(0, 10) > '2026-11-16'), JSON.stringify(ids));
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(2);
+  await p.evaluate(() => chooseView('gps')); await s.settle(2);
   const a = await p.evaluate(() => { const r = document.getElementById('secGps'); return { shown: !r.hidden && r.getBoundingClientRect().height > 0, h: (r.querySelector('h3') || {}).textContent, cars: [...r.querySelectorAll('[data-act=drive-car]')].map(x => [x.dataset.id, x.getAttribute('aria-pressed')]), h44: [...r.querySelectorAll('[data-act=drive-car], [data-act=drive-free], [data-act=drive-dest]')].every(x => x.getBoundingClientRect().height >= 44), driving: DRIVE.open }; });
   check(`${dev} · onglet GPS sans trajet : « Quelle voiture conduis-tu ? », voiture du jour présélectionnée, grandes cibles`, a.shown && /Quelle voiture/.test(a.h) && a.cars.length >= 2 && a.cars.find(c => c[0] === ids.A)[1] === 'true' && a.h44 && !a.driving, JSON.stringify(a));
   await p.locator(`#secGps [data-act=drive-car][data-id="${ids.B}"]`).click(); await s.settle(1);
@@ -42,13 +42,13 @@ async function run(b, dev) {
   const w = await p.evaluate(() => ({ hidden: document.getElementById('liveDrive').hidden, free: !!DRIVE.free }));
   check(`${dev} · « Fermer » : GPS du trajet libre arrêté, vue fermée`, w.hidden && !w.free, JSON.stringify(w));
   // « Choisir une destination » : formulaire du Trajet, départ maintenant, voiture choisie.
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(1);
+  await p.evaluate(() => chooseView('gps')); await s.settle(1);
   await p.locator(`#secGps [data-act=drive-car][data-id="${ids.A}"]`).click(); await p.locator('#secGps [data-act=drive-dest]').click(); await s.settle(2);
   const d = await p.evaluate(() => ({ hidden: document.getElementById('liveDrive').hidden, car: TRIP_FORM.carId, when: TRIP_FORM.when, focus: document.activeElement && document.activeElement.id, active: appDay().activeCarId }));
   check(`${dev} · « Choisir une destination » : formulaire du Trajet, champ destination, départ maintenant, voiture choisie`, d.hidden && d.car === ids.A && d.when === 'now' && d.focus === 'tripDestQ' && d.active === ids.A, JSON.stringify(d));
   // Trajet programmé : le GPS s'ouvre directement, sans question.
   await p.evaluate(B => { const [o, dd] = S.locs; appProgramManualTrip({ originId: o.id, originPoint: null, destinationId: dd.id, destinationPoint: null, dep: '2026-11-16T11:00', carId: B }); rebuild(); renderAll(); }, ids.B); await s.settle(4);
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(2); await p.locator('#secGps [data-act=drive-open]').click(); await s.settle(3);
+  await p.evaluate(() => chooseView('gps')); await s.settle(2); await p.locator('#secGps [data-act=drive-open]').click(); await s.settle(3);
   const t = await p.evaluate(() => ({ open: DRIVE.open, setup: !!document.querySelector('#liveDrive [data-act=drive-car]'), key: DRIVE.key, trip: (APP_CONTEXT.snapshot.activeTrip || APP_CONTEXT.snapshot.nextTrip || {}).key }));
   check(`${dev} · trajet déjà programmé : onglet GPS « Démarrer » → mode EN DIRECT sur ce trajet, sans choix de voiture`, t.open && !t.setup && !!t.key && t.key === t.trip, JSON.stringify(t));
   await s.c.close();

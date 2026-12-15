@@ -19,7 +19,8 @@ async function precisionReference(browser,dev){
   const views=[];
   for(const view of ['meteo','pneus','trajet','live','gps','garage','analyse']){
    const button=p.locator('#viewSeg [data-v='+view+']');
-   if(dev==='iphone')await button.tap();else await button.click();
+   if(['live','gps'].includes(view))await p.evaluate(v=>chooseView(v),view);
+   else if(dev==='iphone')await button.tap();else await button.click();
    await s.settle(2);
    views.push(await p.evaluate(()=>{
     const rect=id=>{const e=document.getElementById(id),r=e&&e.getBoundingClientRect();return r&&r.height?{top:Math.round(r.top+scrollY),bottom:Math.round(r.bottom+scrollY)}:null;};

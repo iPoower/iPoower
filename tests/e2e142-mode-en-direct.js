@@ -23,7 +23,7 @@ async function run(b, dev) {
     UI.view = 'trajet'; rebuild(); renderAll(); return { a: [o.lat, o.lon], b: [d.lat, d.lon] }; });
   await s.settle(8);
   const before = await p.evaluate(() => JSON.stringify({ cars: S.cars, loans: S.loans || [] }));
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(1); await p.locator('#secGps [data-act=drive-open]').click(); await s.settle(4);
+  await p.evaluate(() => chooseView('gps')); await s.settle(1); await p.locator('#secGps [data-act=drive-open]').click(); await s.settle(4);
   const a = await p.evaluate(() => { const el = document.getElementById('liveDrive'), r = el.getBoundingClientRect(), top = document.elementFromPoint(innerWidth / 2, innerHeight - 30);
     return { hidden: el.hidden, w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight, covers: !!top && el.contains(top), text: el.innerText, focus: document.activeElement && document.activeElement.dataset.act }; });
   check(`${dev} · « EN DIRECT » ouvert depuis le Trajet : plein écran (${a.vw}×${a.vh}), rien de l’app visible dessous, focus sur « ✕ »`, !a.hidden && a.w === a.vw && a.h === a.vh && a.covers && a.focus === 'drive-close', JSON.stringify(a).slice(0, 400));

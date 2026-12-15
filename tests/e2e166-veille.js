@@ -1,6 +1,6 @@
-// Écran de veille météo (08/12/2026) · vraie app, onglet « Veille » (ex-Live, identifiant de vue « live »). Données FICTIVES :
+// Écran de veille météo (08/12/2026) · vraie app, vue « live » conservée, onglet « Veille » masqué. Données FICTIVES :
 // météo de démonstration, lieux de test, position simulée. Chromium : profil PC ; WebKit (moteur de Safari) : profil iPhone.
-// Douze contrôles : onglet renommé, même température que Météo, position de ce PC, mise à jour automatique sans geste, fraîcheur,
+// Douze contrôles : onglet masqué, même température que Météo, position de ce PC, mise à jour automatique sans geste, fraîcheur,
 // horloge-pluie et ruban 12 h, ruban du temps (heure choisie puis retour seul), lecture à 3 m, fond animé (et coupé si l'animation réduite est demandée), ancienne retransmission jamais chargée,
 // prévision du trajet et aucun nom de lieu dans la grille de départ ni la phrase, mise en page sans défilement horizontal, aucune erreur de page.
 'use strict';
@@ -19,12 +19,13 @@ const norm = s => String(s || '').replace(/−/g, '-').replace(/\s+/g, ' ').trim
     await p.evaluate(() => { locate(true); }); await s.settle(10);
     await p.evaluate(() => { UI.view = 'meteo'; renderAll(); }); await s.settle(4);
     const meteoT = norm(await p.locator('#secWx .wx-now-v').first().innerText().catch(() => ''));
-    // 1. Onglet renommé, même position dans la barre et même raccourci
+    // 1. Onglet masqué : la vue conservée reste vérifiable en accès direct.
     const tab = p.locator('#viewSeg [data-act=view][data-v=live]');
     const tabTxt = norm(await tab.innerText());
-    await tab.click(); await s.settle(6);
+    const tabHidden = await tab.isHidden();
+    await p.evaluate(() => chooseView('live')); await s.settle(6);
     const sec = await p.evaluate(() => ({ view: UI.view, hidden: $('#secLive').hidden, label: $('#secLive').getAttribute('aria-label'), title: $('#veille h2') && $('#veille h2').textContent, key: $('#viewSeg [data-v=live]').getAttribute('aria-keyshortcuts') }));
-    expect('onglet « Veille » (raccourci 4) ouvre l’écran de veille', /Veille/.test(tabTxt) && !/Live/.test(tabTxt) && sec.view === 'live' && !sec.hidden && /Veille/.test(sec.label) && sec.title === 'Écran de veille météo' && sec.key === '4', JSON.stringify({ tabTxt, sec }));
+    expect('onglet « Veille » masqué, écran conservé en accès direct', tabHidden && await tab.isHidden() && /Veille/.test(tabTxt) && !/Live/.test(tabTxt) && sec.view === 'live' && !sec.hidden && /Veille/.test(sec.label) && sec.title === 'Écran de veille météo' && sec.key === '4', JSON.stringify({ tabTxt, tabHidden, sec }));
     // 2. Même température que Météo, lieu = position de ce PC
     const v = await p.evaluate(() => ({ temp: $('#veille [data-vl=temp]').textContent, place: $('#veille [data-vl=place]').textContent, loc: UI.loc }));
     expect('même température que Météo, pour la position de ce PC', meteoT && norm(v.temp).replace('°C', '') === meteoT && v.loc === 'gps' && /Position de ce PC/.test(v.place), JSON.stringify({ meteoT, v }));

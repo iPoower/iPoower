@@ -24,7 +24,7 @@ async function run(b, dev) {
   const dest = await p.evaluate(A => { S.work.days = []; appSetDayType('off'); saveSettings(); const [o] = S.locs, pt = { id: 'fictif-b', name: 'Lieu fictif B', address: A, lat: +(o.lat + 0.27).toFixed(5), lon: +(o.lon + 0.01).toFixed(5) };
     appProgramManualTrip({ originId: o.id, originPoint: null, destinationId: null, destinationPoint: pt, dep: liveNow().slice(0, 16), carId: S.cars[0].id }); rebuild(); renderAll(); return pt; }, ADDR);
   await s.settle(12);
-  await p.locator('#viewSeg [data-v=gps]').click(); await s.settle(2);
+  await p.evaluate(() => chooseView('gps')); await s.settle(2);
   const g = await p.evaluate(() => { const r = document.querySelector('#secGps [data-gps=guide]'), q = k => r && r.querySelector('[data-guide=' + k + ']');
     const one = k => { const e = q(k); return e ? { tag: e.tagName, href: e.getAttribute('href'), text: e.textContent.trim(), dis: e.disabled === true, target: e.getAttribute('target'), rel: e.getAttribute('rel'), h: Math.round(e.getBoundingClientRect().height) } : null; };
     return { shown: !!r && r.getBoundingClientRect().height > 0, verdict: (r && r.querySelector('[data-gps=verdict]') || {}).textContent || '', waze: one('waze'), plans: one('plans'), google: one('google'),
