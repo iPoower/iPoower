@@ -37,7 +37,9 @@ async function run(browser, iphone) {
     const found = {};
     const tour = async label => {
       for (const v of VIEWS) {
-        await s.p.locator(`#viewSeg [data-act=view][data-v=${v}]`).first().click(); await s.settle(4);
+        if (['live', 'gps'].includes(v)) await s.p.evaluate(view => chooseView(view), v);
+        else await s.p.locator(`#viewSeg [data-act=view][data-v=${v}]`).first().click();
+        await s.settle(4);
         await openAll(s);
         const bad = offenders(await s.p.evaluate(() => document.body.innerText));
         if (bad.length) found[label + ' · ' + v] = bad;
