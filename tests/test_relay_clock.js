@@ -456,6 +456,120 @@ const TOKEN = 'jeton-de-test-uniquement';
     assert.equal(calls.filter(u => u === A.NTFY_URL).length, 1, 'alerte envoyée malgré la panne GitHub');
   });
 
+  // — échéance du jeton GH_TOKEN (token-expiry.mjs)
+  const K = await import(path.join(__dirname, '../tools/relay-clock/token-expiry.mjs'));
+  // 18:00 heure de Paris = 17:00 UTC en hiver, 16:00 UTC en été
+  const CHECK = at('2026-12-17T17:00:00Z');
+  const ghWith = (status, header) => ({ status, ok: status >= 200 && status < 300, headers: { get: n => n.toLowerCase() === K.EXPIRY_HEADER && header != null ? header : null }, json: async () => ({}) });
+  const runCheck = async ({ now = CHECK, status = 200, header = null, env = {}, ntfyStatus = 200, ghThrows = false } = {}) => {
+    const calls = [], sent = [], logs = [];
+    const fetchImpl = async (url, init = {}) => {
+      calls.push(url);
+      if (url === K.CHECK_URL) { if (ghThrows) throw new Error('réseau'); return ghWith(status, header); }
+      if (url === A.NTFY_URL) { sent.push(JSON.parse(init.body)); return { status: ntfyStatus }; }
+      throw new Error('appel inattendu ' + url);
+    };
+    let out, error = null;
+    try { out = await K.tokenExpiryCheck({ GH_TOKEN: TOKEN, NTFY_TOPIC: TOPIC, ...env }, { now, fetchImpl, log: l => logs.push(l) }); }
+    catch (e) { error = e; }
+    return { out, error, calls, sent, logs };
+  };
+  await test('jeton : un seul appel GitHub par jour, à 18:00 heure de Paris (hiver comme été), aucun appel les autres minutes', async () => {
+    let gh = 0;
+    for (let t = at('2026-12-17T00:00:00Z'); t < at('2026-12-18T00:00:00Z'); t += 60e3) gh += (await runCheck({ now: t, header: '2027-06-01 12:00:00 UTC' })).calls.length;
+    assert.equal(gh, 1, '1 appel sur 1 440 minutes');
+    assert.equal((await runCheck({ now: at('2026-07-01T16:00:00Z'), header: '2027-06-01 12:00:00 UTC' })).calls.length, 1, '18:00 en été = 16:00 UTC');
+    assert.equal((await runCheck({ now: at('2026-07-01T17:00:00Z') })).calls.length, 0);
+    const custom = await runCheck({ now: at('2026-12-17T07:30:00Z'), env: { TOKEN_CHECK_AT: '08:30' }, header: '2027-06-01 12:00:00 UTC' });
+    assert.equal(custom.calls.length, 1, 'TOKEN_CHECK_AT respecté');
+    assert.deepEqual(K.tokenConfig({ TOKEN_CHECK_AT: '25:00', TOKEN_WARN_DAYS: 'abc' }), { checkAt: 18 * 60, warnDays: 7 }, 'faute de frappe → défauts');
+    assert.equal(K.tokenConfig({ TOKEN_WARN_DAYS: '14' }).warnDays, 14);
+  });
+  await test('jeton : formats de l\'en-tête GitHub (UTC, décalage, ISO) ; illisible ou absent → null', async () => {
+    const ref = Date.parse('2027-01-15T12:00:00Z');
+    assert.equal(K.parseExpiry('2027-01-15 12:00:00 UTC'), ref);
+    assert.equal(K.parseExpiry('2027-01-15 13:00:00 +0100'), ref);
+    assert.equal(K.parseExpiry('2027-01-15 04:00:00 -08:00'), ref);
+    assert.equal(K.parseExpiry('2027-01-15T12:00:00Z'), ref);
+    assert.equal(K.parseExpiry('2027-01-15T12:00:00.000Z'), ref);
+    for (const v of [null, undefined, '', 'demain', '2027-13-45 99:00:00 UTC', '15/01/2027']) assert.equal(K.parseExpiry(v), null, String(v));
+  });
+  await test('jeton : échéance lointaine ou sans date → rien ; ≤ 7 jours → une alerte par jour, priorité haute la veille', async () => {
+    const far = await runCheck({ header: '2027-03-01 12:00:00 UTC' });
+    assert.equal(far.sent.length, 0); assert.equal(JSON.parse(far.logs[0]).reason, 'échéance lointaine');
+    const none = await runCheck({ header: null });
+    assert.equal(none.sent.length, 0); assert.equal(JSON.parse(none.logs[0]).reason, 'jeton sans date d\'expiration');
+    const bad = await runCheck({ header: 'pas une date' });
+    assert.equal(bad.sent.length, 0); assert.equal(JSON.parse(bad.logs[0]).reason, 'date d\'expiration illisible');
+    const exp = at('2026-12-24T17:00:00Z');   // 7 jours pile après le contrôle du 17/12
+    const days = [];
+    for (let d = 0; d <= 8; d++) { const r = await runCheck({ now: CHECK + d * 86400e3, header: new Date(exp).toISOString() }); days.push(r.sent.map(m => m.priority)); }
+    assert.deepEqual(days, [[3], [3], [3], [3], [3], [3], [4], [4], [4]], 'J-7 à J-2 : 3 ; J-1 : 4 ; échu : 4 chaque jour');
+    const j7 = await runCheck({ header: new Date(exp).toISOString() });
+    assert.equal(j7.sent[0].title, '🔑 Race Control : jeton du relais à renouveler (dans 7 j)');
+    assert(j7.sent[0].message.startsWith('Le jeton GitHub de l\'horloge du relais expire le 24/12/2026 à 18h00.'), j7.sent[0].message);
+    assert(j7.sent[0].message.includes('Variables and Secrets → GH_TOKEN'));
+    const j1 = await runCheck({ now: exp - 86400e3, header: new Date(exp).toISOString() });
+    assert.equal(j1.sent[0].title, '🔑 Race Control : jeton du relais à renouveler (demain)');
+    const j8 = await runCheck({ now: exp - 8 * 86400e3, header: new Date(exp).toISOString() });
+    assert.equal(j8.sent.length, 0, 'J-8 : rien');
+    const w14 = await runCheck({ now: exp - 10 * 86400e3, header: new Date(exp).toISOString(), env: { TOKEN_WARN_DAYS: '14' } });
+    assert.equal(w14.sent.length, 1, 'TOKEN_WARN_DAYS=14 : prévenu à J-10');
+  });
+  await test('jeton : 401 (expiré ou révoqué) → alerte « refusé » ; 403, 5xx ou réseau → journal seulement, jamais d\'échec', async () => {
+    const r401 = await runCheck({ status: 401 });
+    assert.equal(r401.sent.length, 1); assert.equal(r401.sent[0].priority, 4);
+    assert.equal(r401.sent[0].title, '🔑 Race Control : jeton du relais refusé par GitHub');
+    for (const s of [403, 404, 500, 503]) {
+      const r = await runCheck({ status: s, header: '2026-12-18 12:00:00 UTC' });
+      assert.equal(r.sent.length, 0, 'HTTP ' + s); assert.equal(r.error, null); assert.equal(JSON.parse(r.logs[0]).reason, 'réponse GitHub inattendue');
+    }
+    const net = await runCheck({ ghThrows: true });
+    assert.equal(net.sent.length, 0); assert.equal(net.error, null); assert.equal(JSON.parse(net.logs[0]).reason, 'GitHub injoignable');
+  });
+  await test('jeton : sans NTFY_TOPIC ou sans GH_TOKEN → aucun appel ; ntfy refuse → invocation en échec', async () => {
+    const off = await runCheck({ env: { NTFY_TOPIC: '' } });
+    assert.equal(off.calls.length, 0); assert.equal(JSON.parse(off.logs[0]).reason, 'contrôle désactivé (NTFY_TOPIC absent)');
+    const notok = await runCheck({ env: { GH_TOKEN: '' } });
+    assert.equal(notok.calls.length, 0); assert.equal(JSON.parse(notok.logs[0]).reason, 'GH_TOKEN absent (secret du Worker)');
+    const ko = await runCheck({ status: 401, ntfyStatus: 500 });
+    assert(ko.error && /ntfy : HTTP 500/.test(ko.error.message)); assert.equal(JSON.parse(ko.logs[0]).reason, 'envoi ntfy refusé');
+  });
+  await test('jeton : confidentialité — jeton et sujet jamais journalisés ni envoyés, message sans lieu, clés de journal fixes', async () => {
+    const runs = [await runCheck({ status: 401 }), await runCheck({ header: '2026-12-20 12:00:00 UTC' }), await runCheck({ header: '2027-06-01 12:00:00 UTC' })];
+    for (const r of runs) {
+      for (const l of r.logs) { assert(!l.includes(TOKEN) && !l.includes(TOPIC)); assert.deepEqual(Object.keys(JSON.parse(l)), ['t', 'check', 'status', 'days_left', 'alert', 'reason']); }
+      for (const m of r.sent) {
+        assert.deepEqual(Object.keys(m).sort(), ['message', 'priority', 'tags', 'title', 'topic']);
+        assert(!(m.title + m.message).includes(TOKEN)); assert(!/LFAQ|lat|lon|\d{1,2}\.\d{3,}/.test(m.title + m.message), 'aucune donnée de lieu');
+      }
+    }
+    const leak = []; await K.tokenExpiryCheck({ GH_TOKEN: TOKEN, NTFY_TOPIC: TOPIC }, { now: CHECK, log: l => leak.push(l),
+      fetchImpl: async url => { if (url === K.CHECK_URL) return ghWith(401); throw new Error('coupure vers ' + TOPIC + ' avec ' + TOKEN); } }).catch(() => {});
+    assert.equal(leak.length, 1); assert(!leak[0].includes(TOPIC) && !leak[0].includes(TOKEN) && leak[0].includes('***'), 'masqués même dans une erreur réseau');
+  });
+  await test('worker : à 18:00, le contrôle du jeton s\'ajoute sans gêner le chien de garde ni l\'alerte de secours', async () => {
+    const realFetch = globalThis.fetch, realLog = console.log, calls = [], sent = [];
+    const now = CHECK;
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push(String(url).split('?')[0]);
+      if (String(url).startsWith(W.OBS_URL)) return { ok: true, status: 200, json: async () => ({ updated: new Date(now - 2 * 60e3).toISOString() }) };
+      if (url === K.CHECK_URL) return ghWith(200, '2026-12-20 12:00:00 UTC');
+      if (url === A.NTFY_URL) { sent.push(JSON.parse(init.body)); return { ok: true, status: 200 }; }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    console.log = () => {};
+    const realNow = Date.now; Date.now = () => now + 2e3;
+    try {
+      const worker = (await import(path.join(__dirname, '../tools/relay-clock/worker.mjs'))).default;
+      await worker.scheduled({ scheduledTime: now }, { GH_TOKEN: TOKEN, NTFY_TOPIC: TOPIC }, {});
+      await worker.scheduled({ scheduledTime: now + 60e3 }, { GH_TOKEN: TOKEN, NTFY_TOPIC: TOPIC }, {});
+    } finally { globalThis.fetch = realFetch; console.log = realLog; Date.now = realNow; }
+    assert.equal(calls.filter(u => u === K.CHECK_URL).length, 1, 'contrôle du jeton à 18:00 seulement');
+    assert.equal(calls.filter(u => u.startsWith('https://api.github.com/')).length, 1, 'données fraîches : aucun autre appel GitHub');
+    assert.equal(sent.length, 1); assert.equal(sent[0].tags[0], 'key');
+  });
+
   // — mesure de fraîcheur
   await test('heure de Paris : semaine et minute locale, été comme hiver', async () => {
     assert.deepEqual(parisMinute(Date.parse('2026-10-05T05:00:00Z')), { weekday: true, min: 7 * 60 });

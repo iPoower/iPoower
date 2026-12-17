@@ -363,6 +363,7 @@ workflow_dispatch race-control.yml (main, source=horloge)
 | Horodatages GitHub dans le futur | heure ramenée à maintenant ; runs différés ou non dus ignorés ; run publié daté du futur borné à 6 min après « dû » | rejeu du 1er novembre (+1 h, CI en cours 20 min) : âge max 31 min au lieu de 78 ; contre-tests par mutation |
 | Aucune donnée personnelle | journal : `t`, `decision`, `age_min`, `action`, `reason`, `status` uniquement | contrôle des clés et du contenu des journaux |
 | Panne du relais signalée sans GitHub | alerte ntfy à 30 min, rappels le matin (voir « Alerte de secours ») | rejeu du 11 novembre : une alerte à 21h40 |
+| Jeton GH_TOKEN jamais expiré par surprise | contrôle quotidien de l'échéance, alerte ntfy 7 jours avant (voir « Échéance du jeton GH_TOKEN ») | un appel par jour, J-7 à J-1, 401, confidentialité |
 
 **Observabilité, sans donnée personnelle :**
 - Cloudflare → Workers → `race-control-relay-clock` → **Logs** (Workers Logs, offre gratuite) : une ligne JSON par minute,
@@ -410,6 +411,37 @@ n'était prévenu. `tools/relay-clock/outage-alert.mjs` ajoute au Worker une ale
   (`HH:MM-HH:MM`, défaut `05:00-09:30`), `ALERT_DAYS` (`semaine` par défaut, ou `tous`), `ALERT_CLICK` (lien https).
 - Tests : `tests/test_relay_clock.js` (rejeu du 11 novembre, panne de nuit, heure d'été, week-end, incident passager de Pages,
   confidentialité, panne de l'API GitHub pendant l'envoi) ; contre-tests par mutation.
+
+### Échéance du jeton GH_TOKEN
+
+Un jeton GitHub *fine-grained* expire toujours. Expiré, il ne casse rien de visible tout de suite : l'horloge échoue en silence
+(dispatch refusé, journal Cloudflare) et le relais retombe sur le planificateur de GitHub, parfois en retard de plusieurs heures.
+`tools/relay-clock/token-expiry.mjs` prévient **avant** :
+
+- **Une fois par jour**, à 18:00 heure de Paris (variable `TOKEN_CHECK_AT`, `HH:MM`), un seul appel GitHub en lecture
+  (`GET …/actions/workflows/race-control.yml`, permission Actions : Read déjà accordée) ; aucun appel les 1 439 autres minutes.
+- Le Worker lit l'en-tête **`GitHub-Authentication-Token-Expiration`**, joint par GitHub aux réponses authentifiées par un jeton
+  personnel qui a une date d'expiration.
+
+| Situation | Message ntfy | Priorité |
+|---|---|---|
+| Échéance dans 7 jours ou moins (variable `TOKEN_WARN_DAYS`, 1 à 30) | « jeton du relais à renouveler (dans N j) », date et marche à suivre | 3 ; 4 la veille |
+| Échéance passée, ou GitHub répond 401 (jeton expiré ou révoqué) | « jeton du relais refusé par GitHub » | 4 |
+| Échéance lointaine, jeton sans date d'expiration | rien | — |
+| GitHub injoignable, 403, 5xx, date illisible | rien (journal seulement ; le chien de garde rend déjà une panne GitHub visible) | — |
+
+- **Un message par jour** tant que le jeton n'est pas renouvelé, sans stockage : l'unicité vient de l'heure planifiée du tick.
+- **Indépendance** : troisième tâche du même `Promise.allSettled` ; elle ne bloque ni le chien de garde ni l'alerte de secours.
+  Seul un refus de ntfy met l'invocation en échec.
+- **Confidentialité** : ni lieu, ni trajet, ni jeton dans le message. Journal (seulement à la minute du contrôle) :
+  `t`, `check`, `status`, `days_left`, `alert`, `reason` ; jeton et sujet ntfy jamais journalisés (masqués même dans une erreur).
+- **Mise en service** : aucune, si `NTFY_TOPIC` est déjà défini pour l'alerte de secours. Sans lui, le contrôle est désactivé.
+- **Renouveler** : GitHub → Settings → Developer settings → Fine-grained tokens → régénérer avec les mêmes droits (dépôt
+  `iPoower/iPoower` seul, Actions : Read and write), puis Cloudflare → Worker `race-control-relay-clock` → Settings →
+  Variables and Secrets → `GH_TOKEN` (type **Secret**). Vérification : un run « Relais · horloge » réussi dans les minutes qui suivent
+  un retard d'obs.json, et le journal du lendemain 18:00 (`"reason":"échéance lointaine"`).
+- Tests : `tests/test_relay_clock.js` (un appel par jour hiver comme été, formats d'en-tête, J-8 à échéance, 401, pannes GitHub,
+  confidentialité, intégration au Worker) ; contre-tests par mutation.
 
 ## Base pneus et étiquette UE (registre EPREL)
 
