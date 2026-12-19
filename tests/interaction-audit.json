@@ -618,5 +618,9 @@
   "veille-wake": {
     "suite": "e2e166-veille.js",
     "result": "garde l’écran allumé tant que l’onglet Veille est affiché (Screen Wake Lock, sur demande seulement, jamais mémorisé) ou rend le verrou"
+  },
+  "widget-link": {
+    "suite": "e2e167-widget-voiture.js",
+    "result": "relie le widget iPhone avec son code, vérifie, délie, ou répond au bandeau (annuler, prendre, garder) : la voiture active change seulement ici et sur le widget"
   }
 }

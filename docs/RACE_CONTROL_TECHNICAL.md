@@ -22,6 +22,7 @@ Application web personnelle : avant chaque trajet (domicile-travail ou agenda), 
 - **Production** : https://ipoower.github.io/iPoower/race-control/ (branche `gh-pages`, dossier `race-control/`)
 - **Relais** : `.github/workflows/race-control.yml` exécute `race-control/relay.js` (observations, agenda chiffré, notifications)
 - **Horloge du relais** : `tools/relay-clock/` (Cloudflare Workers, chaque minute, garde anti-tempête) lance le relais ; les crons GitHub restent le filet de secours
+- **Relais « voiture du jour »** : `tools/widget-relay/` (Cloudflare Workers et Durable Object) échange avec le widget iPhone la voiture choisie, le jour et l'heure du choix, rien d'autre ; facultatif (`RC_WIDGET_RELAY`), voir [widget-voiture-du-jour.md](widget-voiture-du-jour.md)
 
 ## Structure
 

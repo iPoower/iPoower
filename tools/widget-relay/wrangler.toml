@@ -1,0 +1,22 @@
+# Relais « voiture du jour » entre le widget iPhone et Race Control : voir docs/widget-voiture-du-jour.md.
+# Déployé par Cloudflare Workers Builds (dépôt GitHub connecté, dossier racine tools/widget-relay), ou à la main : npx wrangler deploy.
+# Aucun secret : chaque côté reçoit un identifiant tiré au hasard lors de l'association, gardé ici sous forme d'empreinte.
+name = "race-control-widget-relay"
+main = "worker.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = true       # https://race-control-widget-relay.<compte>.workers.dev : adresse à recopier dans la variable GitHub RC_WIDGET_RELAY
+preview_urls = false     # une seule adresse publique
+
+[vars]
+APP_ORIGINS = "https://race-control-ipoower.pages.dev"   # seule page web autorisée à lire ou écrire
+
+[[durable_objects.bindings]]
+name = "LINKS"
+class_name = "CarLinks"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CarLinks"]
+
+[observability]
+enabled = false          # aucun journal de requête conservé

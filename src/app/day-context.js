@@ -230,7 +230,8 @@ function appSetDayType(value) {
 }
 function appSetCar(id) {
   if (!S.cars.some(c => c.id === id)) return false;
-  return appAction(() => { appDay().activeCarId = id; });
+  appAction(() => { appDay().activeCarId = id; });
+  if (typeof widgetLinkCarChanged === 'function') widgetLinkCarChanged();   // widget iPhone relié : il affiche la même voiture
 }
 function appOutfitOccasion(offset = UI.outfitDay) {
   const date = addMin(placeToday() + 'T00:00', offset * 1440).slice(0, 10), n = appDay().nextDestination;
@@ -263,6 +264,7 @@ function appProgramManualTrip({ originId = null, originPoint = null, destination
     if (carId && S.cars.some(c => c.id === carId)) d.activeCarId = carId;
     APP_CONTEXT.weatherPreview = null;
   });
+  if (carId && typeof widgetLinkCarChanged === 'function') widgetLinkCarChanged();
   return key;
 }
 function appCancelManualTrip() {
@@ -293,5 +295,5 @@ function renderDayContext() {
   const opened = el.querySelector('details.day-editor') && el.querySelector('details.day-editor').open;
   const destinationOpen = el.querySelector('details.day-destination') && el.querySelector('details.day-destination').open;
   const car = appActiveCar();
-  el.innerHTML = `<details class="day-editor" ${opened ? 'open' : ''}><summary>Aujourd’hui · ${work ? 'Travail' : esc(appDayOffReason(placeToday()) || 'Congé')} · ${d.dayType ? 'CONFIRMÉ' : 'PRÉVU'}${car ? ' · ' + esc(car.short || car.name) : ''}</summary><div class="seg" role="group" aria-label="Type de journée">${dayButtons}</div><div class="sub">Voiture active · choix manuel conservé jusqu’à ton prochain changement</div><div class="chips" role="group" aria-label="Voiture active">${carButtons}</div>${car ? '' : '<div class="sub" role="status">Choisis la voiture que tu utilises : elle pilotera Pneus, Météo, Tenue, Analyse et Race Control.</div>'}<details class="day-destination" ${destinationOpen ? 'open' : ''}><summary>Destination suivante · ${esc(destination && destination.name || 'Destination à confirmer')} · ${label}</summary><div class="chips">${choices}<button class="chip" data-act="day-destination" data-id="" aria-pressed="${!!n && !n.placeId}">Autre</button></div>${agendaChoices ? `<div class="sub">Prochains rendez-vous · départ direct depuis le lieu actuel</div><div class="chips">${agendaChoices}</div>` : ''}</details></details>`;
+  el.innerHTML = `${typeof widgetLinkBarHtml === 'function' ? widgetLinkBarHtml() : ''}<details class="day-editor" ${opened ? 'open' : ''}><summary>Aujourd’hui · ${work ? 'Travail' : esc(appDayOffReason(placeToday()) || 'Congé')} · ${d.dayType ? 'CONFIRMÉ' : 'PRÉVU'}${car ? ' · ' + esc(car.short || car.name) : ''}</summary><div class="seg" role="group" aria-label="Type de journée">${dayButtons}</div><div class="sub">Voiture active · choix manuel conservé jusqu’à ton prochain changement</div><div class="chips" role="group" aria-label="Voiture active">${carButtons}</div>${car ? '' : '<div class="sub" role="status">Choisis la voiture que tu utilises : elle pilotera Pneus, Météo, Tenue, Analyse et Race Control.</div>'}<details class="day-destination" ${destinationOpen ? 'open' : ''}><summary>Destination suivante · ${esc(destination && destination.name || 'Destination à confirmer')} · ${label}</summary><div class="chips">${choices}<button class="chip" data-act="day-destination" data-id="" aria-pressed="${!!n && !n.placeId}">Autre</button></div>${agendaChoices ? `<div class="sub">Prochains rendez-vous · départ direct depuis le lieu actuel</div><div class="chips">${agendaChoices}</div>` : ''}</details></details>`;
 }
