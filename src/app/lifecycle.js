@@ -176,6 +176,7 @@ function autoTick() {
   if (USER_STORE.durability().status === 'degraded') validateRecovery('retry périodique');
   if (navigator.onLine !== false && Reliability.isDue(VER_CHECK_AT, AUTO_MS)) loadVersion(true); else enforceVersionCoherence();
   if (!DEMO.on && expireLive()) tickLocalClock(true);   // reprise : requalification avant toute requête
+  widgetLinkSync();   // au plus toutes les 2 min, jamais attendu ; sans effet tant que le widget n'est pas relié
   if (DEMO.on || busy || (navigator.onLine === false)) return;
   const now = Date.now();
   // Le cycle renouvelle aussi le relais et l’agenda : leur lecture reste indépendante du quota Open-Meteo.
@@ -228,7 +229,7 @@ document.addEventListener('toggle', e => {
   { const c = placeNow(); if (c.source === 'manual') UI.loc = c.place.id; }   // lieu confirmé : contexte de tous les modules (origine verrouillée)
   if (S.gpsAuto && location.protocol === 'https:') setTimeout(() => locate(false), 400);
   loadCache(); if (offlineNow()) markOfflineCache(); rebuild(); APP_CONTEXT.ready = true; renderSettings(); renderAll();
-  initDriveSync();
+  initDriveSync(); widgetLinkSync(true);
   LOCAL_CLOCK_MINUTE = Math.floor(Date.now() / 60000); startLiveClock();
   if (offlineNow()) loadCalendar(); else refreshAll();
 })();

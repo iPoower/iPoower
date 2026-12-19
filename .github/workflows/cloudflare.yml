@@ -63,6 +63,7 @@ jobs:
           RC_DATA_BASE: https://ipoower.github.io/iPoower/race-control/
           RC_OUT: dist-cloudflare
           GOOGLE_DRIVE_CONFIG: ${{ vars.GOOGLE_DRIVE_CONFIG }}
+          RC_WIDGET_RELAY: ${{ vars.RC_WIDGET_RELAY }}
           LIVE_RUN: ${{ steps.live.outputs.run }}
           LIVE_SHA: ${{ steps.live.outputs.sha }}
           LIVE_BUILD: ${{ steps.live.outputs.build }}

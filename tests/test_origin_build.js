@@ -2,8 +2,8 @@
 // Origine dédiée : le build reçoit RC_DATA_BASE, l'annonce au SW et à la CSP, et ne change rien sans elle.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..'), WORK = '.ci-origin-build';
-const build = (out, base) => spawnSync(process.execPath, [path.join(ROOT, 'tools/build.js')], { cwd: ROOT, encoding: 'utf8',
-  env: { PATH: process.env.PATH, RC_OUT: WORK + '/' + out, ...(base !== undefined ? { RC_DATA_BASE: base } : {}) } });
+const build = (out, base, more = {}) => spawnSync(process.execPath, [path.join(ROOT, 'tools/build.js')], { cwd: ROOT, encoding: 'utf8',
+  env: { PATH: process.env.PATH, RC_OUT: WORK + '/' + out, ...(base !== undefined ? { RC_DATA_BASE: base } : {}), ...more } });
 const read = (out, f) => fs.readFileSync(path.join(ROOT, WORK, out, f), 'utf8');
 let n = 0; const check = (name, fn) => { fn(); n++; console.log('✅ ' + name); };
 const BASE = 'https://data.example.test/race-control/', SRC = fs.readFileSync(path.join(ROOT, 'src/sw.js'), 'utf8');
@@ -54,6 +54,16 @@ try {
     for (const h of ["frame-ancestors 'none'", 'X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Cross-Origin-Opener-Policy: same-origin',
       'Cross-Origin-Resource-Policy: same-origin', 'Permissions-Policy: geolocation=(self)', 'Strict-Transport-Security:', 'Referrer-Policy: no-referrer'])
       assert(headers.includes(h), h);
+  });
+  check('relais du widget : absent par défaut ; configuré, sa seule origine rejoint connect-src, même identité de build, en-tête < 2000 caractères', () => {
+    const R = 'https://race-control-widget-relay.compte-fictif.workers.dev/', csp = out => read(out, '_headers').split('\n').find(l => l.includes('Content-Security-Policy:')), id = out => /window\.TWRC_BUILD="([^"]+)"/.exec(read(out, 'index.html'))[1];
+    const DRIVE = JSON.stringify({ approved: true, clientId: '123456789012-' + 'a'.repeat(32) + '.apps.googleusercontent.com', apiKey: 'AIza' + 'a'.repeat(35), appId: '123456789012', raceOrigin: 'https://race-control-ipoower.pages.dev', vaultOrigin: 'https://vault.example.com' });
+    assert(read('dedicated', 'index.html').includes('window.TWRC_WIDGET_RELAY=""') && !/workers\.dev/.test(csp('dedicated')), 'sans configuration, rien ne change');
+    assert.equal(build('drive', BASE, { GOOGLE_DRIVE_CONFIG: DRIVE }).status, 0); assert.equal(build('widget', BASE, { GOOGLE_DRIVE_CONFIG: DRIVE, RC_WIDGET_RELAY: R }).status, 0);
+    assert(read('widget', 'index.html').includes('window.TWRC_WIDGET_RELAY=' + JSON.stringify(R))); assert.equal(id('widget'), id('drive'), 'cloudflare.yml compare cette identité à celle de gh-pages');
+    const strip = t => t.replace(/'sha256-[^']+'/g, 'H'); assert.equal(strip(csp('widget')).replace(' ' + R.slice(0, -1), ''), strip(csp('drive'))); assert(/connect-src [^;]* https:\/\/race-control-widget-relay\.compte-fictif\.workers\.dev/.test(csp('widget'))); assert(csp('widget').length < 2000, 'longueur ' + csp('widget').length);
+    for (const bad of ['http://relais.example/', 'https://relais.example', 'https://relais.example/x/', 'https://u@relais.example/', 'https://relais.example/?a=1', "https://relais.example/; script-src *"]) assert.notEqual(build('bad', BASE, { RC_WIDGET_RELAY: bad }).status, 0, bad);
+    assert(fs.readFileSync(path.join(ROOT, '.github/workflows/cloudflare.yml'), 'utf8').includes('RC_WIDGET_RELAY: ${{ vars.RC_WIDGET_RELAY }}'), 'variable publique, jamais un secret');
   });
   check('base de données refusée si non HTTPS, sans « / » final ou avec requête', () => {
     for (const bad of ['http://data.example.test/rc/', 'https://data.example.test/rc', 'https://data.example.test/rc/?x=1'])

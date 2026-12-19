@@ -75,7 +75,10 @@ const DATA_BASE=process.env.RC_DATA_BASE||'';
 if(DATA_BASE&&(!/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9._\/-]*$/.test(DATA_BASE)||!DATA_BASE.endsWith('/')))throw new Error('RC_DATA_BASE doit être une URL https terminée par « / »');
 const DRIVE=require('./drive-config').read(process.env.GOOGLE_DRIVE_CONFIG,!!DATA_BASE);
 w(OUT+'/drive-config.json',JSON.stringify(DRIVE));
-const boot=`<script>window.TWRC_BUILD=${JSON.stringify(buildId)};window.TWRC_DATA_BASE=${JSON.stringify(DATA_BASE)};window.TWRC_TIREDB=${tdb};window.TWRC_SEALED=${JSON.stringify(sealed)};window.TWRC_SEALED_V=${JSON.stringify(sealedV)};
+// Relais « voiture du jour » (tools/widget-relay) : adresse publique, facultative. Sans elle, aucune liaison, aucune origine ajoutée.
+const WIDGET_RELAY=process.env.RC_WIDGET_RELAY||'';
+if(WIDGET_RELAY&&!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/$/.test(WIDGET_RELAY))throw new Error('RC_WIDGET_RELAY doit être une origine https terminée par « / »');
+const boot=`<script>window.TWRC_BUILD=${JSON.stringify(buildId)};window.TWRC_DATA_BASE=${JSON.stringify(DATA_BASE)};window.TWRC_WIDGET_RELAY=${JSON.stringify(WIDGET_RELAY)};window.TWRC_TIREDB=${tdb};window.TWRC_SEALED=${JSON.stringify(sealed)};window.TWRC_SEALED_V=${JSON.stringify(sealedV)};
 </script>\n`;
 const head='<meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Race Control"><meta name="theme-color" content="#080c11"><meta name="robots" content="noindex,nofollow"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png">';
 const reset='<style>html{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font-size:14px}[hidden]{display:none!important}</style>';
@@ -90,7 +93,7 @@ const deferred=(page.match(/<script type="text\/plain" id="twrc-app">([\s\S]*?)<
 if(deferred==null)throw new Error('Bloc applicatif différé introuvable');
 const CONNECT=["'self'",'https://api.open-meteo.com','https://ensemble-api.open-meteo.com','https://air-quality-api.open-meteo.com','https://geocoding-api.open-meteo.com',
   'https://public.opendatasoft.com','https://api.bigdatacloud.net','https://router.project-osrm.org','https://overpass-api.de','https://nominatim.openstreetmap.org','https://data.geopf.fr',
-  'https://api.rainviewer.com','https://ntfy.sh',...(DATA_BASE?[new URL(DATA_BASE).origin]:[]),...(DRIVE?['https://www.googleapis.com','https://accounts.google.com/gsi/']:[])];
+  'https://api.rainviewer.com','https://ntfy.sh',...(DATA_BASE?[new URL(DATA_BASE).origin]:[]),...(WIDGET_RELAY?[new URL(WIDGET_RELAY).origin]:[]),...(DRIVE?['https://www.googleapis.com','https://accounts.google.com/gsi/']:[])];
 const CSP=[`default-src 'self'`,`script-src ${[...inline,deferred,recoveryScript].map(sha).join(' ')} '${webAssets.LEAFLET.js}' '${webAssets.MAPLIBRE.js}' '${webAssets.THREE_JS.js}'${DRIVE?' https://accounts.google.com/gsi/client https://apis.google.com':''}`,`script-src-attr 'none'`,`style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${DRIVE?' https://accounts.google.com/gsi/style':''}`,
   `font-src https://fonts.gstatic.com`,`img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://tilecache.rainviewer.com https://data.geopf.fr`,
   `connect-src ${CONNECT.join(' ')}`,`worker-src 'self'`,`manifest-src 'self'`,`object-src 'none'`,`base-uri 'none'`,`form-action 'self'`,`frame-src ${DRIVE?'https://accounts.google.com/gsi/ https://docs.google.com':"'none'"}`].join('; ');
