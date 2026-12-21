@@ -363,6 +363,10 @@
     "suite": "e2e59-trip-tab.js",
     "result": "origine manuelle recherchée via le géocodeur partagé ou erreur visible"
   },
+  "trip-dest-locate": {
+    "suite": "e2e59-trip-tab.js",
+    "result": "numéro de carte ou de ligne : repère et ligne synchronisés sans choisir l'adresse"
+  },
   "trip-dest-pick": {
     "suite": "e2e59-trip-tab.js",
     "result": "suggestion d’adresse retenue dans le brouillon TRAJET"
