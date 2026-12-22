@@ -1666,6 +1666,7 @@ details.mod > summary h2 { color: var(--i20-blue); letter-spacing: .12em; }
 .decision-core { border-radius: 12px; }
 .chip { border-radius: 6px; }
 .chip[aria-pressed="true"], .chip.on { background: var(--i20-blue); border-color: var(--i20-blue); color: var(--on-i20-blue); }
+.chip[aria-pressed="true"] .loc-copy small, .chip.on .loc-copy small { color: inherit; }   /* gris sur bleu : contraste 1,01, illisible */
 .seg button[aria-pressed="true"] { background: var(--i20-blue); color: var(--on-i20-blue); }
 .btn { border-radius: 8px; }
 .cmpc, .rl-car, .pw-tower, .pw-strat { border-radius: 10px; }

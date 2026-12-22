@@ -9,28 +9,27 @@
 const fs = require('fs'), path = require('path');
 const { session, BR, errors } = require('./lib/context-session');
 const activateJournal = require('./lib/journal-activation');
+const { sharedDrive, stabilize } = require('./lib/shared-drive');
 const AT = '2026-11-16T07:00:00+01:00', SP = process.env.SP || '.';
 let n = 0; const findings = [];
 const expect = (label, ok, detail) => { if (ok) { n++; console.log('✅ ' + label); } else { findings.push(label + ' · ' + String(detail || '').slice(0, 500)); console.log('❌ ' + label + ' · ' + String(detail || '').slice(0, 500)); } };
 // Drive simulé partagé (côté Node) : chaque révision envoyée est comptée, par appareil.
-const DRIVE = { files: {}, profiles: {}, n: 0, revisions: [] };
-const exposeDrive = async p => { await p.exposeFunction('fxDriveGet', () => JSON.stringify(DRIVE)); await p.exposeFunction('fxDrivePut', t => { Object.assign(DRIVE, JSON.parse(t)); }); };
+const { DRIVE, exposeDrive } = sharedDrive();
 const installDrive = (p, device) => p.evaluate(async device => {
-  const st = async () => JSON.parse(await window.fxDriveGet()), put = s => window.fxDrivePut(JSON.stringify(s));
+  const st = async () => JSON.parse(await window.fxDriveGet());
   const b64 = u => { let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
   const unb = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
   const hex = async u => [...new Uint8Array(await crypto.subtle.digest('SHA-256', u))].map(x => x.toString(16).padStart(2, '0')).join('');
   const download = async ref => { const f = (await st()).files[ref.fileId], bytes = unb(f.bytes); return { packet: { copyBytes: () => bytes.slice() }, proof: { ...ref, state: 'verified-bytes', verifiedAt: Date.now() } }; };
   const provider = { disconnect() {},
-    async reserveId() { const s = await st(); s.n++; await put(s); return 'file_' + s.n; },
+    async reserveId() { return window.fxDriveReserve(); },
     async profiles() { return Object.values((await st()).profiles).map(x => ({ fileId: x.fileId, bytes: unb(x.bytes), sha256: x.sha256 })); },
-    async uploadProfile(fileId, folder, bytes) { const s = await st(); const sha256 = await hex(bytes); s.profiles[fileId] = { fileId, bytes: b64(bytes), sha256 }; await put(s); return { fileId, bytes: bytes.slice(), sha256 }; },
+    async uploadProfile(fileId, folder, bytes) { const sha256 = await hex(bytes); await window.fxDriveProfile(JSON.stringify({ fileId, bytes: b64(bytes), sha256 })); return { fileId, bytes: bytes.slice(), sha256 }; },
     async list() { return Object.values((await st()).files).map(f => f.ref); },
     async download(ref) { return download(ref); },
     async uploadRevision(fileId, folder, packet, rev) {
-      const s = await st(); const bytes = packet.copyBytes();
-      if (!s.files[fileId]) { s.files[fileId] = { bytes: b64(bytes), by: device, ref: { fileId, fileSha256: await hex(bytes), cipherSha256: JSON.parse(new TextDecoder().decode(bytes)).sha256, size: bytes.length, revision: JSON.parse(JSON.stringify(rev)), state: 'unverified' } }; s.revisions.push({ id: rev.id, device }); }
-      await put(s); return download(s.files[fileId].ref);
+      const bytes = packet.copyBytes(), ref = { fileId, fileSha256: await hex(bytes), cipherSha256: JSON.parse(new TextDecoder().decode(bytes)).sha256, size: bytes.length, revision: JSON.parse(JSON.stringify(rev)), state: 'unverified' };
+      await window.fxDriveUpload(JSON.stringify({ bytes: b64(bytes), by: device, ref })); return download((await st()).files[fileId].ref);
     } };
   window.TWRC_DRIVE_CONFIGURED = true; DRIVE_UI.config = DRIVE_UI.config || { raceOrigin: location.origin };
   DRIVE_UI.session = { connected: true, disconnect() {}, prepare: async () => {} }; DRIVE_UI.prepared = true; DRIVE_UI.prep = 'ready';
@@ -49,7 +48,6 @@ const cut = p => p.evaluate(() => {
   if (!window.__wired) { window.__wired = true; for (const key of Object.keys(DRIVE_USER_PART)) DRIVE_BADGE.sig[key] = driveUserPart(key); window.addEventListener('twrc-vault-change', driveVaultChange); }
   driveSessionLost(); renderDriveSync();
 });
-const stabilize = async (p, s) => { for (let i = 0; i < 3; i++) { await p.evaluate(async () => { await TWRC_VAULT.flush(); await DRIVE_UI.sync.run(true); await DRIVE_UI.sync.run(false, true); }); await s.settle(2); } };
 const badge = p => p.evaluate(() => { const b = document.getElementById('driveBadge'); return b ? { text: b.textContent.replace(/\s+/g, ' ').trim(), aria: b.getAttribute('aria-label'), key: b.dataset.key, n: DRIVE_BADGE.pending, list: DRIVE_BADGE.list.map(x => x.part) } : null; });
 (async () => {
   const b = await BR.launch();
