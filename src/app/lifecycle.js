@@ -106,6 +106,12 @@ function validateRecovery(reason) {
 }
 let LOCAL_CLOCK_MINUTE = null;
 let LOCAL_WEATHER_DEFERRED = false, LIVE_CLOCK_TIMER = null;
+// Appui en cours (doigt ou souris) : redessiner une section entre l'appui et le relâchement remplace l'élément touché, et le
+// navigateur abandonne le clic (repli resté fermé au changement de minute, CI WebKit du 19/12/2026 ; bouton sans effet après une
+// saisie). Le rendu périodique attend la fin de l'appui, PRESS_MAX_MS au plus : un relâchement jamais reçu ne fige pas l'écran.
+const PRESS_MAX_MS = 1500, PRESS_CLICK_MS = 400;   // PRESS_CLICK_MS : iOS envoie le clic un peu après le relâchement
+let PRESS_UNTIL = 0;
+function pressActive() { const left = PRESS_UNTIL - Date.now(); return left > 0 && left <= PRESS_MAX_MS; }
 function renderTemporalWeather() {
   if (APP_CONTEXT.rendering) return;
   const y = window.scrollY;
@@ -142,15 +148,25 @@ function tickLocalClock(force = false) {
   if (!APP_CONTEXT.ready) return;
   const minute = Math.floor(Date.now() / 60000);
   if (!force && minute === LOCAL_CLOCK_MINUTE) { renderLiveStatus(); return; }
+  if (!force && pressActive()) return;   // minute non consommée : la pulsation suivante (1 s) refait ce rendu
   LOCAL_CLOCK_MINUTE = minute;
   if (offlineNow()) markOfflineCache();
   if (!DEMO.on && APP_CONTEXT.ready) {
     rebuild(); renderTemporalWeather();
   } else renderLiveStatus();
 }
+// Sortie d'un champ : souvent l'appui sur le bouton suivant. Le rendu reporté passe après ce clic, jamais pendant.
+function flushDeferredWeather() {
+  if (document.hidden) return;
+  if (pressActive()) { setTimeout(flushDeferredWeather, 100); return; }
+  tickLocalClock(true);
+}
 document.addEventListener('focusout', () => {
-  if (LOCAL_WEATHER_DEFERRED) { LOCAL_WEATHER_DEFERRED = false; setTimeout(() => { if (!document.hidden) tickLocalClock(true); }, 0); }
+  if (LOCAL_WEATHER_DEFERRED) { LOCAL_WEATHER_DEFERRED = false; setTimeout(flushDeferredWeather, 0); }
 });
+window.addEventListener('pointerdown', () => { PRESS_UNTIL = Date.now() + PRESS_MAX_MS; }, true);
+window.addEventListener('pointerup', () => { PRESS_UNTIL = Date.now() + PRESS_CLICK_MS; }, true);
+['pointercancel', 'click'].forEach(ev => window.addEventListener(ev, () => { PRESS_UNTIL = 0; }, true));
 function stopLiveClock() { clearTimeout(LIVE_CLOCK_TIMER); LIVE_CLOCK_TIMER = null; }
 function startLiveClock() {
   stopLiveClock();

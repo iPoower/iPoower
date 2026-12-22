@@ -143,4 +143,4 @@ async function run(browser, width, dev) {
   try { for (const [width, dev] of [[414, 'iphone'], [375, 'iphone'], [320, 'iphone'], [1280, 'pc']]) await run(browser, width, dev); }
   finally { await browser.close(); }
   assert.deepEqual(errors, []); console.log(count + '/' + count + ' scénarios UX mobile OK');
-})().catch(e => { console.error('❌ UX · ' + stage + ' · ' + String(e.message || e).split('\n')[0]); process.exit(1); });
+})().catch(e => { console.error('❌ UX · ' + stage + ' · ' + String(e.message || e).split('\n').map(x => x.trim()).filter(Boolean).slice(0, 3).join(' ')); process.exit(1); });
