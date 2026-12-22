@@ -94,6 +94,9 @@ async function run(browser, width, dev) {
       const keys = await p.locator(root[view] + ' details[data-ux]').evaluateAll(xs => xs.map(x => x.dataset.ux));
       for (const key of keys) {
         const selector = root[view] + ' details[data-ux="' + key + '"]';
+        // État lu en une seule évaluation dans la page : un locator retrouve l'élément puis l'interroge en deux temps, et le rendu
+        // de la minute peut le remplacer entre les deux (ancien repli détaché, focus déjà remis sur le nouveau).
+        const state = () => p.evaluate(sel => { const x = document.querySelector(sel); return { open: !!x && x.open, focus: !!x && document.activeElement === x.firstElementChild }; }, selector);
         await check(label + ' · ouvrir ' + key + ', actualiser sans perdre le focus', async () => {
           // Repli imbriqué (ex. dans « Laboratoire pneus ») : l'utilisateur ouvre d'abord le repli parent.
           // Relu dans la page au moment de l'action : un rendu peut remplacer le repli entre la recherche et l'évaluation
@@ -106,12 +109,12 @@ async function run(browser, width, dev) {
           }
           assert(opened, 'repli introuvable après trois essais : ' + selector);
           await press(selector + ' > summary'); await s.settle(1);
-          assert(await p.locator(selector).evaluate(x => x.open)); await overflow(p);
-          await p.locator(selector + ' > summary').focus();
+          assert.equal((await state()).open, true, 'repli fermé après l’appui'); await overflow(p);
+          await p.evaluate(sel => document.querySelector(sel).focus(), selector + ' > summary');
           await p.evaluate(() => { renderAll(); renderAll(); });
-          assert(await p.locator(selector).evaluate(x => x.open && document.activeElement === x.firstElementChild));
+          assert.deepEqual(await state(), { open: true, focus: true }, 'ouverture ou focus perdu après actualisation : ' + JSON.stringify(await state()));
           await press(selector + ' > summary'); await s.settle(1);
-          assert.equal(await p.locator(selector).evaluate(x => x.open), false);
+          assert.equal((await state()).open, false, 'repli ouvert après le second appui');
         });
       }
       if (dev === 'iphone') await check(label + ' · ' + view + ' cibles tactiles et champs iOS', async () => {
