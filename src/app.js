@@ -4563,6 +4563,7 @@ function renderSettings(force) {
       <p class="sub" id="bkMsg" aria-live="polite"></p><div id="driveSyncPanel"></div></div>
     ${bulletinSettingsHtml()}
     ${widgetLinkSettingsHtml()}
+    ${codeStrengthSettingsHtml()}
     <div class="set-sec"><h3>🗂️ Données</h3><div class="frow"><div class="fld"><label for="demoSel">Scénario de démonstration</label><select id="demoSel">${Object.keys(DEMO_SCN).map(k => `<option value="${k}">${esc(DEMO_SCN[k].name)}</option>`).join('')}</select></div></div>
       <div class="chips"><button class="btn" data-act="demo-sel">Lancer la démo (données simulées)</button><button class="btn" data-act="reset">Réinitialiser les réglages</button>${window.TWRC_SEALED && !LOCKED() ? '<button class="btn" data-act="lock">Verrouiller cet appareil</button>' : ''}${LOCKED() && lsGet('twrc.nocode') ? '<button class="btn" data-act="withcode">J’ai un code de déverrouillage</button>' : ''}</div>
       <p class="disc">Les réglages sont enregistrés dans ce navigateur.</p></div>
@@ -4576,6 +4577,7 @@ function renderSettings(force) {
 // @include app/bulletin-view.js
 // @include app/widget-link-core.js
 // @include app/widget-link-view.js
+// @include app/code-strength.js
 // @include app/veille-view.js
 // @include app/storage-persist.js
 // @include app/nav-history.js

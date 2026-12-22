@@ -46,6 +46,14 @@ try {
     assert.equal(sw.split('const DATA_BASE = ' + JSON.stringify(BASE) + ';').length, 2);
     assert.equal(sw.replace('const DATA_BASE = ' + JSON.stringify(BASE) + ';', "const DATA_BASE = '';"), SRC);
   });
+  check('adresse inconnue : page 404 autonome sur l’origine dédiée seulement, contrôlée après publication', () => {
+    const page = read('dedicated', '404.html');
+    assert(!fs.existsSync(path.join(ROOT, WORK, 'legacy/404.html')), 'gh-pages inchangé');
+    assert(page.includes("default-src 'none'") && page.includes('noindex') && page.includes('<a href="/">') && page.length < 1500);
+    assert(!/<script|\son[a-z]+=|https?:|TWRC_/i.test(page), 'aucun script, aucune ressource, rien de l’app');
+    const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/cloudflare.yml'), 'utf8');
+    assert(wf.includes('"$url/adresse-inconnue-$GITHUB_RUN_ID$i"') && wf.includes('[ "$miss" = 404 ] || { echo "::error::'), 'code 404 relu sur le site publié');
+  });
   check('CSP : seule l’origine de données ajoutée à connect-src, ligne d’en-tête < 2000 caractères', () => {
     const headers = read('dedicated', '_headers'), csp = headers.split('\n').find(l => l.includes('Content-Security-Policy:'));
     assert(csp.length < 2000, 'longueur ' + csp.length);
@@ -92,7 +100,7 @@ try {
     assert(install && install.includes('npm ci --prefix tools/cloudflare --ignore-scripts') && !/secrets\.|CLOUDFLARE_API_TOKEN/.test(install), 'installation verrouillée, sans scripts ni jeton');
     assert(steps.filter(st => /CLOUDFLARE_API_TOKEN/.test(st)).every(st => /tools\/cloudflare\/node_modules\/\.bin\/wrangler/.test(st) && !/npm (ci|install)/.test(st)), 'le jeton ne va qu’au binaire local');
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../tools/cloudflare/package.json'), 'utf8')), lock = JSON.parse(fs.readFileSync(path.join(__dirname, '../tools/cloudflare/package-lock.json'), 'utf8'));
-    assert(pkg.devDependencies.wrangler === '4.168.0' && lock.packages['node_modules/wrangler'].version === '4.168.0' &&
+    assert(pkg.devDependencies.wrangler === '4.173.1' && lock.packages['node_modules/wrangler'].version === '4.173.1' &&
       Object.entries(lock.packages).filter(([k]) => k).every(([, v]) => /^sha512-/.test(v.integrity || '') && /^https:\/\/registry\.npmjs\.org\//.test(v.resolved || '')), 'lockfile : versions exactes, empreintes sha512, registre officiel');
     assert(wf.includes('grep -qwF -- "$PROJECT"') && !/2>\/dev\/null \| grep/.test(wf), 'projet cherché comme texte exact, erreurs de l’API jamais masquées');
     // En-têtes : chaque ligne du bloc « /* » de _headers du build reçue à l'identique (COOP exact : same-origin ou same-origin-allow-popups).

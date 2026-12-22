@@ -19,11 +19,11 @@ n'existe pas. Revue sensible obligatoire (workflow, Service Worker, build). Comp
   publication après une PR sans effet sur le build (#218, 22/10). Le relais n'accepte que les CI
   `ci.yml` vertes (`tools/relay-trust.js`) : un échec Cloudflare ne peut plus bloquer le
   relais (incident du 22/10 : vérification fautive → CI rouge → relais refusé environ 50 min).
-  Build dédié, `version.json` (run, sha, build), envoi direct `wrangler@4.137.0` (aucune
+  Build dédié, `version.json` (run, sha, build), envoi direct par wrangler, version verrouillée dans `tools/cloudflare` (aucune
   connexion Git), puis contrôle **en ligne** : commit servi, octets de `/`, `sw.js` et
   manifest identiques au build, en-têtes CSP (`frame-ancestors 'none'`), XFO, nosniff,
   Referrer, HSTS, COOP, CORP, `geolocation=(self)` sur trois chemins, absence de cookie,
-  CORS des données gh-pages. Un retour arrière manuel de `ci.yml` ne republie pas Cloudflare.
+  CORS des données gh-pages, adresse inconnue en 404 (`404.html`, écrit seulement pour l'origine dédiée). Un retour arrière manuel de `ci.yml` ne republie pas Cloudflare.
 
 Les données du relais restent publiées sur gh-pages : aucun secret ni relais déplacé,
 aucune redirection de l'ancienne PWA, aucune donnée migrée.

@@ -172,6 +172,7 @@
     "e2e166-veille.js": 25,
     "e2e167-widget-voiture.js": 20,
     "e2e168-clic-et-minute.js": 30,
+    "e2e169-code-solidite.js": 12,
     "e2e82-control-vault-packet.js": 4,
     "e2e83-sync-key-resume.js": 4,
     "e2e85-drive-runtime.js": 10,
