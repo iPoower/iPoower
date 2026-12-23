@@ -240,7 +240,7 @@ function garageVehicleHtml(c) {
   const tyres = t ? '<div class="garage-data">' +
       '<div><span>Monte actuelle</span><b>' + esc(t.type) + '</b><small>' + esc(t.model || 'Modèle non renseigné') + (t.size ? ' · ' + esc(t.size) : '') + '</small></div>' +
       '<div><span>Profondeur</span><b>' + (t.tread ? esc(String(t.tread.mm).replace('.', ',')) + ' mm' : '—') + '</b><small>' + (t.tread ? (t.tread.estimated ? 'Estimée, non mesurée' : 'Mesure déclarée') + (t.tread.date ? ' · ' + garageDate(t.tread.date) : '') : 'Pas de mesure disponible') + '</small></div>' +
-      '<div><span>Pression recommandée</span><b>' + (t.pressure ? esc(String(t.pressure.bar).replace('.', ',')) + ' bar' : '—') + '</b><small>' + (t.pressure ? (t.pressure.checked ? 'Contrôle déclaré le ' + garageDate(t.pressure.checked) : 'Cible renseignée, aucun contrôle daté') : 'Cible non renseignée') + '</small></div>' +
+      '<div><span>Pression recommandée</span><b>' + (t.pressure ? esc(garagePressure(t.pressure)) : '—') + '</b><small>' + (t.pressure ? (t.pressure.checked ? 'Contrôle déclaré le ' + garageDate(t.pressure.checked) : 'Cible renseignée, aucun contrôle daté') : 'Cible non renseignée') + '</small></div>' +
       '<div><span>Montage actuel</span><b>' + (t.mount ? garageDate(t.mount) : 'Date inconnue') + '</b><small>' + (t.kmSinceMount == null ? 'Compteur au montage à saisir' : garageKm(t.kmSinceMount) + ' depuis montage') + '</small>' +
         (t.kmSinceMount == null ? '<button type="button" class="btn sm" data-act="garage-quick" data-car="' + esc(c.id) + '" data-garage-target="mount">Saisir le compteur au montage</button>' : '') + '</div>' +
       '</div><p class="garage-dot">' + (t.dot ? esc(t.dot) : 'DOT non renseigné') + '</p>' +
@@ -302,7 +302,7 @@ function renderGarage() {
     inbox: inboxHtml(),
     mission: missionControlHtml(mission, navigation),
     trip: garageTripHtml(scene, selected),
-    compare: garageCompareHtml(cars, trip, scene) };
+    compare: garageCompareHtml(cars, garageCompareTrip(trip), scene) };
   const html = JSON.stringify(parts);
   // Une projection identique conserve le geste en cours, le focus et les extensions F1.
   // Une vraie modification reste visible, en gardant les plans hiver ouverts par véhicule.

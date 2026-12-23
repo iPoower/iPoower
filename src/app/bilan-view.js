@@ -21,7 +21,8 @@ function bilanMornings(today) {
   if (!m || !Array.isArray(m.hs)) return [];
   // Départ du jour déjà passé : le calendrier commence demain.
   const first = nowIn(m.tz || 'Europe/Paris').slice(11, 16) < dep ? today : addMin(today + 'T00:00', 1440).slice(0, 10), out = [];
-  for (const x of m.hs) if (x && x.date >= first && x.hh === h && !out.some(d => d.date === x.date)) out.push({ date: x.date, T: x.T });
+  // Seulement les jours où un trajet domicile-travail est réellement prévu (jours cochés, congés, journées annulées).
+  for (const x of m.hs) if (x && x.date >= first && x.hh === h && !out.some(d => d.date === x.date) && appWorkOn(x.date) && !workCancelled(x.date)) out.push({ date: x.date, T: x.T });
   return out;
 }
 function bilanHtml(car) {
@@ -58,6 +59,7 @@ function bilanHtml(car) {
     '<div class="bilan-tiles">' + tiles + '</div>' + goal +
     '<div class="bilan-trips"><span class="bk">30 DERNIERS JOURS</span><div>' + cell(tp.count, 'trajet' + (tp.count > 1 ? 's' : '') + ' (journal)') + cell(tp.wet, 'sous la pluie') +
       cell(mo.cold, 'matin' + (mo.cold > 1 ? 's' : '') + ' sous 5 °C') + cell(mo.frost, 'matin' + (mo.frost > 1 ? 's' : '') + ' à risque de verglas') + '</div>' +
+      (tp.unassigned ? '<small data-bilan-unassigned="' + tp.unassigned + '"><b>+ ' + tp.unassigned + ' trajet' + (tp.unassigned > 1 ? 's' : '') + ' sans voiture enregistrée</b>, non compté' + (tp.unassigned > 1 ? 's' : '') + ' ici : confirme la voiture au départ pour les attribuer.</small>' : '') +
       '<small>Trajets de cette voiture enregistrés au journal · matins relevés au journal de saison' + (mo.days ? ' (' + mo.days + ' jour' + (mo.days > 1 ? 's' : '') + ')' : ' (aucun matin enregistré)') + '.</small>' +
       '<small>' + (cons ? 'Consommation réelle : ' + esc(cons.litresPer100.toFixed(1).replace('.', ',')) + ' L/100 km (du ' + bilanDm(cons.startDate) + ' au ' + bilanDm(cons.endDate) + ')' : 'Consommation réelle : après deux pleins complets saisis (ticket et compteur).') + '</small></div></div>';
   // 3. Tes pneus dans le temps (voiture analysée)
@@ -85,7 +87,7 @@ function bilanHtml(car) {
         '<span>' + dow(x.date) + '</span><b>' + (x.T == null ? '—' : String(Math.round(x.T)).replace('-', '−') + '°') + '</b><span class="sr-sep"> · ' + lvTxt[x.level] + '</span></div>').join('') + '</div>' +
         '<div class="bilan-leg">' + leg('ok', 'plage favorable') + leg('limit', 'sous la plage') + leg('cold', 'gomme froide') + (kind === 'winter' ? leg('warm', 'douceur (hiver)') : '') + '</div>' +
         '<small>' + esc(sum) + ' · fenêtre de saison du laboratoire, hypothèse générique non calibrée · départ habituel à ' + esc(String(S.work.dep || '').slice(0, 5)) + '.</small>'
-      : '<p class="sub">Prévisions indisponibles pour les prochains départs.</p>';
+      : '<p class="sub" data-bilan-days="none">Aucun départ domicile-travail prévu sur la période couverte par les prévisions.</p>';
     tyres = '<div class="bilan-card" data-bilan="tyres"><div class="bilan-h"><h3>Tes pneus dans le temps</h3><span>' + esc((TYPE_LABEL[tire.type] || '').toUpperCase()) + '</span></div>' +
       '<p class="bilan-tyre"><b>' + esc([tire.brand, tire.model].filter(Boolean).join(' ') || 'Modèle non renseigné') + (tire.size ? ' · ' + esc(tire.size) : '') + '</b>' +
       '<small>' + esc([st.dot ? st.dot.txt : 'DOT non renseigné', st.mount && st.mount.date ? 'monté le ' + fmtDay(st.mount.date) : 'date de montage non renseignée'].join(' · ')) + '</small></p>' +

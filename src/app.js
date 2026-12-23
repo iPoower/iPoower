@@ -750,6 +750,8 @@ async function refreshAll(force = true) {
   busy = true; DEMO.on = false; lastTry = Date.now(); renderStatus();
   // L'agenda chiffré ne dépend pas de la météo : lu tout de suite, en parallèle, jamais après elle.
   loadCalendar();
+  // La vigilance ne dépend pas non plus de la météo : demandée en même temps, le verdict ne l'attend plus une deuxième fois.
+  fetchVigi();
   let received = 0;   // lieux dont une nouvelle météo valide vient d'arriver
   try {
     const locs = allLocs().map(l => ({ ...l })), gpsStart = gpsWeatherGen, generations = new Map();
@@ -783,7 +785,7 @@ async function refreshAll(force = true) {
   // Journal de preuves : écrit sur l'événement « nouvelle météo reçue », après le rendu, jamais pendant (dette D2).
   if (received) { try { evWeatherReceived(); } catch (e) { if (RUNTIME_RECORDER) RUNTIME_RECORDER.record('evidence-journal', e); } }
   if (Number.isFinite(scrollY) && typeof window.scrollTo === 'function') window.scrollTo({ top: scrollY, behavior: 'instant' });
-  fetchVigi(); refreshEns(); radarRefresh();
+  refreshEns(); radarRefresh();
 }
 function startDemo(scn) {
   DEMO = { on: true, scn }; busy = false; MIDP = {}; MID_RETRY.clear();
@@ -841,14 +843,14 @@ const vigiLink = () => `https://vigilance.meteofrance.fr/fr/${normTxt(S.dept.nam
 function parseVigi(js, code, name, now = Date.now()) {
   const recs = (js.records || js.results || []).map(r => r.fields || r || {});
   const nn = normTxt(name);
-  const mine = recs.filter(f => {
+  const own = recs.filter(f => {
     // Schéma actuel : domain_id est le code, le nom n'est pas fourni.
     // Un identifiant de phénomène égal au département n'est pas un département.
     const same = f.domain_id != null ? String(f.domain_id).trim().toUpperCase().padStart(2, '0') === code.toUpperCase().padStart(2, '0')
       : Object.values(f).some(v => String(v).trim() === code || String(v).trim() === code.padStart(2, '0') || (nn && normTxt(v) === nn));
-    const end = Date.parse(f.end_time || '');
-    return same && (!Number.isFinite(end) || end > now);
+    return same;
   });
+  const mine = own.filter(f => { const end = Date.parse(f.end_time || ''); return !Number.isFinite(end) || end > now; });
   const COL = { vert: 1, jaune: 2, orange: 3, rouge: 4, green: 1, yellow: 2, red: 4 }, PH = /vent|pluie|orage|neige|verglas|canicule|froid|avalanche|vague|submersion|crue|inondation/i;
   const out = [];
   mine.forEach(f => {
@@ -862,8 +864,9 @@ function parseVigi(js, code, name, now = Date.now()) {
     const b = Date.parse(f.begin_time || ''), e = Date.parse(f.end_time || '');
     if (lvl) out.push({ lvl, ph: ph || 'phénomène non précisé', per: f.echeance === 'J' || f.echeance === 'J1' ? f.echeance : null, b: Number.isFinite(b) ? b : null, e: Number.isFinite(e) ? e : null });
   });
-  const issued = mine.map(f => Date.parse(f.product_datetime || '')).filter(Number.isFinite);
-  return { items: out, matched: mine.length, issuedAt: issued.length ? Math.max(...issued) : null, periods: [...new Set(mine.map(f => f.echeance).filter(p => p === 'J' || p === 'J1'))] };
+  const issuedOf = xs => xs.map(f => Date.parse(f.product_datetime || '')).filter(Number.isFinite), issued = issuedOf(mine), seen = issuedOf(own);
+  // expiredAt : la source répond, mais son dernier bulletin est entièrement échu (source interrompue), à dire tel quel.
+  return { items: out, matched: mine.length, expiredAt: !mine.length && seen.length ? Math.max(...seen) : null, issuedAt: issued.length ? Math.max(...issued) : null, periods: [...new Set(mine.map(f => f.echeance).filter(p => p === 'J' || p === 'J1'))] };
 }
 // Jour réel d'un élément : sa période de validité fait foi. L'échéance « J1 » d'un bulletin de la veille désigne aujourd'hui
 // après minuit ; sans date de début, l'échéance est rapportée au jour du bulletin. Un élément échu n'est plus affiché.
@@ -894,7 +897,7 @@ async function fetchVigi() {
   try {
     const js = await fetchJSON(`https://public.opendatasoft.com/api/records/1.0/search/?dataset=${VIGI_DS}&refine.domain_id=${encodeURIComponent(code.toUpperCase().padStart(2, '0'))}&rows=60`, 10000);
     const r = parseVigi(js, code, S.dept.name);
-    VIGI = { state: r.items.length ? 'ok' : 'unread', items: r.items, issuedAt: r.issuedAt, periods: r.periods, t: Date.now() };
+    VIGI = { state: r.items.length ? 'ok' : 'unread', items: r.items, issuedAt: r.issuedAt, expiredAt: r.expiredAt, periods: r.periods, t: Date.now() };
   } catch (e) { VIGI = { state: 'err', items: [], t: Date.now() }; }
   if (CX) {
     const extra = extraAlerts(CX.m, CX.sum24);
@@ -905,6 +908,11 @@ async function fetchVigi() {
   }
   if (typeof renderDecisionCore === 'function') renderDecisionCore();   // fin d'attente de la vigilance (R3-02) : le verdict peut s'afficher
 }
+// Vigilance attendue mais absente (source en panne, bulletin échu, réseau) : nommée à côté du verdict, jamais passée sous silence.
+function vigiGap() {
+  return DEMO.on || !String(S.dept && S.dept.code || '').trim() || VIGI.state === 'ok' ? null
+    : 'Vigilance Météo-France non reçue' + (VIGI.expiredAt ? ' depuis le ' + new Date(VIGI.expiredAt).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '');
+}
 function vigiBlock() {
   if (!S.dept.code) return '';
   const link = `<a href="${esc(vigiLink())}" target="_blank" rel="noopener" style="color:var(--accent)">vigilance.meteofrance.fr ↗</a>`;
@@ -912,7 +920,7 @@ function vigiBlock() {
   if (VIGI.state === 'ok') {
     const top = vigiTop();
     body = top ? `<span class="pill lv${Math.max(0, top.lvl - 1)}">${['', 'VERTE', 'JAUNE', 'ORANGE', 'ROUGE'][top.lvl]}</span>${top.text ? ' ' + esc(top.text) : ''}${VIGI.issuedAt ? ' · bulletin du ' + esc(new Date(VIGI.issuedAt).toLocaleDateString('fr-FR')) + ' à ' + hmLocal(VIGI.issuedAt) : ''}` : 'Vigilance non disponible.';
-  } else if (VIGI.state === 'unread') body = 'Aucune donnée de vigilance valide pour ce département.';
+  } else if (VIGI.state === 'unread') body = VIGI.expiredAt ? 'Source interrompue : dernier bulletin reçu le ' + esc(new Date(VIGI.expiredAt).toLocaleDateString('fr-FR')) + ' à ' + hmLocal(VIGI.expiredAt) + ', périmé.' : 'Aucune donnée de vigilance valide pour ce département.';
   else if (VIGI.state === 'err') body = 'Relais indisponible.';
   else body = 'Chargement…';
   return `<div class="note lvx"><b>VIGILANCE ${esc((S.dept.name || S.dept.code).toUpperCase())}</b><span>${body} Référence officielle : ${link}</span></div>`;
@@ -1216,7 +1224,7 @@ setTimeout(() => { try { renderDecisionCore(); } catch (e) { /* rendu suivant */
 function decisionBootPending() {
   if (Date.now() - DECISION_BOOT_AT > DECISION_BOOT_MAX_MS) return '';
   const wait = [];
-  if (String(S.dept && S.dept.code || '').trim() && !DEMO.on && VIGI.state === 'none') wait.push('vigilance en cours de lecture');
+  if (String(S.dept && S.dept.code || '').trim() && !DEMO.on && VIGI.state === 'none' && !offlineNow()) wait.push('vigilance en cours de lecture');
   let agenda = false; try { agenda = !!lsGet('twrc.key') && location.protocol === 'https:' && !!(window.crypto && crypto.subtle); } catch (e) { agenda = false; }
   if (agenda && !CALDONE) wait.push('agenda en cours de lecture');
   return wait.join(' · ');
@@ -1247,7 +1255,7 @@ function renderDecisionCore() {
   const confidence = Decision.confidence({
     weather: { available: !!raw && !!CX.m && CX.m.nowI >= 0 && ['T', 'Tr', 'P', 'RH', 'vis', 'gust'].every(k => Number.isFinite(CX.m.hs[CX.m.nowI][k])), ageMin: raw ? ageMin(raw.t) : null, mode: CX.m.mode },
     online: !offlineNow(), contextKnown: snap.status !== 'unknown',
-    storageDurable: USER_STORE.durability().status === 'durable', backup: driveBackupSummary(),
+    storageDurable: USER_STORE.durability().status === 'durable', backup: driveBackupSummary(), vigilance: { missing: vigiGap() },
     tyresRequired: true, carChosen: !!car, tyresKnown: !!(car && hasTires(car) && carEval && carEval.w && !carProfile(car).generic),
     activeTrip: active, gpsAgeMin: gpsAge,
     routeReady: !active || !!(LIVE.route && !LIVE.routeErr && Number.isFinite(LIVE.lastOk) && now - LIVE.lastOk <= 5 * 60e3),
@@ -1327,6 +1335,7 @@ function renderDecisionCore() {
   const confidenceHtml = confidence.level > 0 && whyLeft.length
     ? '<details class="decision-confidence ' + confClass + '" data-ux="decision-confidence"><summary>' + confidenceLabel + '<span aria-hidden="true"> ⌄</span></summary><div class="decision-why">' + whyLeft.map(r => '<span>' + esc(r) + '</span>').join('') + '</div></details>'
     : '<span class="decision-confidence ' + confClass + '">' + confidenceLabel + '</span>';
+  const vigiGapHtml = confidence.vigilance ? '<a class="decision-confidence lvx" data-vigi-gap="1" href="' + esc(vigiLink()) + '" target="_blank" rel="noopener">' + esc(confidence.vigilance) + ' · voir le site officiel ↗</a>' : '';
   el.className = UI.view === 'analyse' ? 'decision-context' : 'decision-core ' + tone;
   el.hidden = false;
   // À retenir : la conclusion déjà rédigée par le récit pneus de la voiture active (aucun conseil nouveau), dès qu'un signal existe.
@@ -1336,7 +1345,7 @@ function renderDecisionCore() {
   const endT = CX.m && CX.m.hs[CX.m.nowI + NOW_HOURS] && String(CX.m.hs[CX.m.nowI + NOW_HOURS].t || ''), nowT = CX.m && String(CX.m.nowStr || '');
   const nowEnd = endT ? (endT.slice(0, 10) !== nowT.slice(0, 10) && nowT ? (dayDiff(nowT.slice(0, 10), endT.slice(0, 10)) === 1 ? 'demain ' : fmtDay(endT.slice(0, 10)) + ' ') : '') + endT.slice(11, 16) : '';
   const coreHtml = '<div class="decision-top"><div class="decision-main"><span class="decision-k">ICI, MAINTENANT · MÉTÉO ET PNEUS' + (nowEnd ? ' · jusqu’à ' + esc(nowEnd) : '') + '</span><h2>' + icon + ' ' + esc(decision.label) + '</h2><p>' + esc(decision.reason) + (matters.length ? '' : ' · pas une garantie de sécurité') + '</p></div>' +
-    confidenceHtml + '</div>' +
+    confidenceHtml + vigiGapHtml + '</div>' +
     // « Ce qui compte » sur le cockpit (Pneus, accueil) ; les autres onglets gardent la carte compacte au-dessus de leur verdict
     (matters.length && UI.view === 'pneus' ? '<ul class="decision-matters" aria-label="Ce qui compte">' + matters.map(x => '<li class="lv' + x.lv + '"><span aria-hidden="true">' + WXD_EMO[x.lv] + '</span><span>' + esc(x.text) + '</span></li>').join('') + '</ul>'
       : '') +
@@ -3637,7 +3646,7 @@ function cdText(dep) {
   if (m < -5) return { t: 'départ passé', cls: 'past' };
   if (m <= 0) return { t: 'DÉPART MAINTENANT', cls: 'now' };
   if (m <= 20) return { t: `DÉPART DANS ${m} MIN`, cls: 'now' };
-  return { t: m < 60 ? `départ dans ${m} min` : m < 24 * 60 ? `départ dans ${Math.floor(m / 60)} h ${pad(m % 60)}` : `départ dans ${Math.floor(m / 1440)} j`, cls: '' };
+  return { t: m < 60 ? `départ dans ${m} min` : m < 24 * 60 ? `départ dans ${Math.floor(m / 60)} h ${pad(m % 60)}` : `départ dans ${dayDiff(now, dep)} j`, cls: '' };   // jours du calendrier, pas tranches de 24 h
 }
 const cdSpan = dep => { const c = cdText(dep); return `<span class="cd ${c.cls}" data-dep="${dep}">${c.t}</span>`; };
 setInterval(() => { if (document.hidden) return; document.querySelectorAll('.cd[data-dep]').forEach(el => { const c = cdText(el.dataset.dep); el.textContent = c.t; el.className = 'cd ' + c.cls; }); }, 30e3);
@@ -3903,7 +3912,7 @@ function tripData(dir = UI.dir, off = null, departure = null) {
   const clock = DEMO.on && model ? model.nowStr : nowIn(model && model.tz || 'Europe/Paris');
   const time = dir === 'go' ? w.dep : w.ret, today = clock.slice(0, 10);
   const auto = appCommuteOff(today, time, clock.slice(11, 16), w.days);   // saute les jours sans trajet domicile-travail
-  if (auto == null) return { err: 'Aucun jour de trajet domicile-travail coché (Réglages → Trajet).' };
+  if (auto == null) return { err: 'Aucun trajet domicile-travail prévu dans les 8 prochains jours (jours cochés, congés et jours fériés pris en compte).' };
   if (off === 'auto') off = auto;
   else if (off == null) { if (UI.dayOff == null) UI.dayOff = auto; off = UI.dayOff; }   // un nombre = décalage imposé
   const dur = +w.durMin || 30;

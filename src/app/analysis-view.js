@@ -97,6 +97,8 @@ function briefThermalHtml(t, car) {
     <span>${live ? `Maintenant : <strong>${low(r.thermal)}</strong> (gomme estimée ${rg(r.thermal.range)}) · ` : `Départ : <strong>${low(a)}</strong> (gomme estimée ${rg(a.range)}) → `}Arrivée : <strong>${low(z)}</strong> (gomme estimée ${rg(z.range)})</span>
     <span>${esc(verdict)} <button class="btn sm" data-act="brf-lab">Détail ›</button></span></div>`;
 }
+// Même limite d'âge que le laboratoire (tyreLab) : un relevé plus ancien ne décrit plus l'état actuel.
+const tyreMemoryOld = h => tsToDate(nowIn('Europe/Paris').slice(0, 16)) - tsToDate(h.at) > TL_HIST_MAX_MIN * 60e3;
 // suivi de la mémoire thermique : pendant un trajet vivant (toutes les 2 min au plus) et à l'arrivée
 // état du trajet vu par Analyse (même état LIVE que le briefing) : simulation avant départ, suivi en cours, bilan à l'arrivée
 function labTripState(r, li) {

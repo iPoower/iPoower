@@ -49,7 +49,9 @@ const Decision = (() => {
     // Sauvegarde : ne change pas la fiabilité météo et pneus (niveau inchangé), mais tant que Drive n'est pas à jour, la
     // synthèse ne dit jamais « Données critiques fraîches » et nomme la coupure (constat : Drive coupé, synthèse rassurante).
     const backup = input.backup && input.backup.ok === false ? text(input.backup.text, 220) || 'Sauvegarde Drive non à jour' : null;
-    return { level, key: meta.key, label: meta.label, reason: reasons[0] || backup || 'Données critiques fraîches', reasons: reasons.slice(0, 3), backup };
+    // Vigilance officielle non reçue : même principe, le calcul météo et pneus reste valable, mais l'absence est toujours nommée.
+    const vigilance = input.vigilance && text(input.vigilance.missing, 220) || null;
+    return { level, key: meta.key, label: meta.label, reason: reasons[0] || vigilance || backup || 'Données critiques fraîches', reasons: reasons.slice(0, 3), backup, vigilance };
   }
 
   function decide(input = {}) {

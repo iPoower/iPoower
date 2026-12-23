@@ -76,11 +76,16 @@ function closeTrip(t, how = 'confirmé') {
     // Une deuxième arrivée pendant un formulaire n'en ouvre pas un autre en cascade.
     if (!prior && saved && !USER_STORE.state.debrief.quietUntil && !DEBRIEF_FORM &&
       !Debrief.possibleDuplicates(USER_STORE.state.debrief, at).includes(t.key))
-      DEBRIEF_FORM = { key: t.key, conditions: null, grip: 'unknown' };
+      DEBRIEF_FORM = debriefFormFor(saved);
     return saved;
   });
 }
 let DEBRIEF_FORM = null;
+// Arrivée annulée puis reconfirmée : le débrief déjà saisi est proposé dans le formulaire ; seul « Enregistrer » le valide.
+function debriefFormFor(e) {
+  const f = e.feedback || Debrief.undoneFeedback(USER_STORE.state.debrief, e.key);
+  return { key: e.key, conditions: f ? f.conditions.slice() : null, grip: f ? f.grip : 'unknown', field: f && f.field ? { ...f.field } : {}, ...(f && !e.feedback ? { recalled: f.at } : {}) };
+}
 let DEBRIEF_PENDING = false;
 const DEBRIEF_COMPARE = { pending: 'Retour à renseigner', unknown: 'Prévision non comparable', match: 'Concordant',
   missed: 'Phénomène non annoncé', unused: 'Alerte non rencontrée', mixed: 'Écart mixte' };
@@ -105,7 +110,7 @@ function debriefDetails(e) {
 function debriefOpen(key) {
   if (DEBRIEF_PENDING) return;
   const e = USER_STORE.state.debrief.entries.find(e => e.key === key); if (!e) return;
-  DEBRIEF_FORM = { key, conditions: e.feedback ? e.feedback.conditions.slice() : null, grip: e.feedback ? e.feedback.grip : 'unknown', field: e.feedback && e.feedback.field ? { ...e.feedback.field } : {} };
+  DEBRIEF_FORM = debriefFormFor(e);
   renderDebrief(); $('#secDebrief').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 }
 function debriefPick(kind, value) {
@@ -186,6 +191,7 @@ function renderDebrief() {
   const e = DEBRIEF_FORM && state.entries.find(e => e.key === DEBRIEF_FORM.key), st = Debrief.stats(state);
   const choice = (act, value, label, on) => `<button class="btn sm" ${act === 'debrief-condition' ? 'data-act="debrief-condition"' : 'data-act="debrief-grip"'} data-v="${value}" aria-pressed="${on}">${label}</button>`;
   const form = e ? `<div class="debrief-form"><div class="mod-h"><h2>🏁 Débrief du trajet</h2><span class="src">${esc(e.name || 'Trajet terminé')}</span></div>${debriefSummary(e)}
+    ${DEBRIEF_FORM.recalled ? `<p class="sub" data-debrief-recalled="1" role="status">Débrief saisi à ${hmLocal(DEBRIEF_FORM.recalled)} avant l’annulation de l’arrivée : vérifie-le, puis enregistre-le.</p>` : ''}
     <fieldset><legend>Ce que tu as rencontré</legend><p class="sub">Plusieurs réponses possibles. Renseigne ce que tu as effectivement observé.</p><div class="debrief-choices">${choice('debrief-condition', 'normal', 'Aucun de ces phénomènes', Array.isArray(DEBRIEF_FORM.conditions) && !DEBRIEF_FORM.conditions.length)}${Debrief.CONDITIONS.map(k => choice('debrief-condition', k, Debrief.LABELS[k], (DEBRIEF_FORM.conditions || []).includes(k))).join('')}</div></fieldset>
     <fieldset><legend>Adhérence ressentie · facultatif</legend><div class="debrief-choices">${[['unknown', 'Non évaluée'], ['normal', 'Habituelle'], ['reduced', 'Moins bonne'], ['slip', 'Glissement ressenti']].map(([v, label]) => choice('debrief-grip', v, label, DEBRIEF_FORM.grip === v)).join('')}</div></fieldset>
     <fieldset class="debrief-field"><legend>Relevé terrain GPS · facultatif, rempli par le passager</legend><p class="sub">Mode EN DIRECT seulement. Critères : docs/GPS_ASSEZ_BON.md.</p>${DEBRIEF_FIELD.map(([k, label]) => `<div class="debrief-step"><span>${label}</span><button class="btn sm" data-act="debrief-field" data-f="${k}" data-d="-1" aria-label="${label} : moins">−</button><b data-debrief-count="${k}">${Number.isInteger((DEBRIEF_FORM.field || {})[k]) ? DEBRIEF_FORM.field[k] : 0}</b><button class="btn sm" data-act="debrief-field" data-f="${k}" data-d="1" aria-label="${label} : plus">+</button></div>`).join('')}
