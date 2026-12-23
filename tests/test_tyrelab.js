@@ -46,6 +46,12 @@ function runTests(source = fs.readFileSync(sourcePath, 'utf8'), options = {}) {
     const r = lab({ now: ts('06:30'), car: car(), hours: H({ T: 4, Tr: 3 }), history: { at: ts('19:00', '2026-10-05'), T: 32 } });
     assert.equal(r.thermal.level, 'Pneu froid'); assert.equal(r.cool.label, 'Retour proche de l’état froid'); assert(r.cool.kept <= 5);
   });
+  test('relevé de roulage de plus de 24 h : jamais « à l’arrêt depuis » des centaines d’heures, historique redevenu inconnu', () => {
+    const at = d => lab({ now: ts('06:30'), car: car(), hours: H({ T: 4, Tr: 3 }), history: { at: ts('06:00', d), T: 32 } });
+    const old = at('2026-08-06'), day = at('2026-10-05'), near = lab({ now: ts('06:00'), car: car(), hours: H({ T: 4, Tr: 3 }), history: { at: ts('07:00', '2026-10-05'), T: 32 } });
+    assert.equal(old.phase, 'unknown'); assert.equal(old.parkedMin, null); assert(!JSON.stringify(old).includes('l’arrêt depuis')); assert(JSON.stringify(old).includes('il y a 61 jours'));
+    assert.equal(day.phase, 'unknown'); assert.equal(near.phase, 'parked');
+  });
   test('départ après un trajet récent : la chaleur est conservée (mémoire thermique)', () => {
     const r = lab({ now: ts('08:20'), car: car(), hours: H({ T: 10, Tr: 10 }), history: { at: ts('08:10'), T: 38 } });
     assert.equal(r.cool.label, 'Température conservée'); assert(r.cool.kept >= 75); assert.equal(r.thermal.level, 'Fenêtre favorable');

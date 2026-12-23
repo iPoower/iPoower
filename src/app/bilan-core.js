@@ -73,10 +73,11 @@ const Bilan = (() => {
 
   // Trajets des N derniers jours pour une voiture (journal des trajets) et matins froids (journal de saison, lieu principal).
   function trips(entries, carId, now, days = 30) {
-    const since = now - days * 864e5, rows = (Array.isArray(entries) ? entries : []).filter(e => e && Number.isFinite(e.at) && e.at >= since && e.at <= now && !e.cancelledAt && e.start && e.start.carId === carId);
+    const since = now - days * 864e5, all = (Array.isArray(entries) ? entries : []).filter(e => e && Number.isFinite(e.at) && e.at >= since && e.at <= now && !e.cancelledAt), rows = all.filter(e => e.start && e.start.carId === carId);
     // Le retour du conducteur (même « rien de particulier ») l'emporte sur la prévision du départ.
     const cond = e => (e.feedback && Array.isArray(e.feedback.conditions) ? e.feedback.conditions : e.start && e.start.prediction ? e.start.prediction.conditions || [] : []);
-    return { count: rows.length, wet: rows.filter(e => cond(e).some(k => k === 'rain' || k === 'wet')).length, ice: rows.filter(e => cond(e).some(k => k === 'ice' || k === 'snow')).length };
+    // Arrivée déclarée sans départ suivi : aucune voiture au journal. Comptée à part, jamais attribuée d'office.
+    return { count: rows.length, unassigned: all.filter(e => !(e.start && e.start.carId)).length, wet: rows.filter(e => cond(e).some(k => k === 'rain' || k === 'wet')).length, ice: rows.filter(e => cond(e).some(k => k === 'ice' || k === 'snow')).length };
   }
   function mornings(journal, today, days = 30) {
     if (!valid(today)) return { days: 0, cold: 0, frost: 0 };

@@ -74,6 +74,11 @@ test('calendrier (Pneus V2) : gomme au départ dans la fenêtre de saison, aucun
   assert.equal(json(B.calendar([{ date: '2026-07-01', T: 24 }], 'winter', W.winter)).warm, 1);
   assert.equal(json(B.calendar(Array.from({ length: 20 }, (_, i) => ({ date: '2026-12-' + String(i + 1).padStart(2, '0'), T: 9 })), 'summer', W.summer)).rows.length, 14);
 });
+test('trajets sans voiture au journal : comptés à part, jamais attribués ; annulés et anciens exclus', () => {
+  const now = Date.parse('2026-12-23T09:00:00Z'), d = n => now - n * 864e5, start = id => ({ carId: id });
+  const r = json(B.trips([{ at: d(1), start: start('a') }, { at: d(2), start: start('b') }, { at: d(3), start: null }, { at: d(4), start: { carId: null } }, { at: d(5), start: null, cancelledAt: d(4) }, { at: d(40), start: null }], 'a', now, 30));
+  assert.equal(r.count, 1); assert.equal(r.unassigned, 2);
+});
 test('usure : date seulement avec la projection existante ; sinon ce qu’il manque', () => {
   assert.equal(json(B.wear({ dateThr: '2027-05-01', kmThr: 210000, kmLegal: 230000, thr: 3, rate: 0.05 })).kind, 'projection');
   assert.equal(json(B.wear({ kmThr: 210000, thr: 3, rate: 0.05 })).kind, 'km');

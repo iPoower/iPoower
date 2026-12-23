@@ -179,7 +179,7 @@ function tripStrategyHtml(t, car) {
   const tire = car && car.tire, type = tire && label[tire.type] ? tire.type : null;
   let tread = '';
   if (car && typeof treadAxles === 'function' && tire) { const a = treadAxles(tire); if (a && (a.av != null || a.ar != null)) tread = 'AV ' + (a.av == null ? '—' : f1(a.av)) + ' mm · AR ' + (a.ar == null ? '—' : f1(a.ar)) + ' mm'; }
-  const target = tire && tire.press ? String(tire.press).slice(0, 40) : '';
+  const target = tire && tire.press ? String(tire.press).slice(0, 160) : '';
   const head = !car ? '<p class="sub">Choisis la voiture du trajet dans les paramètres de course.</p>'
     : '<div class="pw-tyre"><span class="pw-compound" data-t="' + (type || 'x') + '" aria-hidden="true">' + (type ? letter[type] : '?') + '</span><div><b>' + esc((car.short || car.name || 'Voiture') + (type ? ' · pneus ' + label[type] : ' · monte à confirmer')) + '</b>' +
       (tread || target ? '<small>' + esc([tread, target ? 'cible ' + target : ''].filter(Boolean).join(' · ')) + '</small>' : '<small>Profondeur et pression à renseigner</small>') + '</div></div>';

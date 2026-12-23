@@ -51,6 +51,28 @@ function runTests(source = fs.readFileSync(sourcePath, 'utf8'), { quiet = false 
     const s = departure(); s.prediction.conditions = ['rain'];
     assert.equal(D.compare(arrived(['wet'], s).entries[0]).kind, 'match'); assert.equal(D.compare(arrived(['wet', 'fog'], s).entries[0]).kind, 'missed');
   });
+  // Constat du 23/12/2026 : un débrief saisi à 07:40 affiché « Retour à renseigner » après une seconde confirmation du même trajet.
+  const M = 60e3, closed = t => D.close({}, { key: 'aller', how: 'confirmé' }, t), union = (a, b, t) => D.clean({ entries: [...a.entries, ...b.entries] }, t);
+  check('seconde arrivée venue d’un autre appareil : le débrief reste affiché, dans les deux ordres de fusion, rien n’est effacé', () => {
+    const phone = D.reply(closed(at), 'aller', { conditions: ['wet'], grip: 'normal' }, at + 5 * M), desk = closed(at + 280 * M);
+    for (const [a, b] of [[phone, desk], [desk, phone]]) {
+      const m = union(a, b, at + 300 * M), e = m.entries[0]; assert.equal(m.entries.length, 1); assert.equal(e.at, at); assert.deepEqual(json(e.feedback.conditions), ['wet']);
+      assert(m.archive.records.some(r => JSON.parse(r).at === at + 280 * M), 'seconde arrivée conservée dans l’archive');
+      assert.deepEqual(json(D.clean(m, at + 301 * M).entries), json(m.entries), 'résultat stable à la relecture');
+    }
+  });
+  check('un débrief saisi sur la seconde arrivée reste le plus récent', () => {
+    const phone = D.reply(closed(at), 'aller', { conditions: ['wet'] }, at + 5 * M), desk = D.reply(closed(at + 280 * M), 'aller', { conditions: ['fog'] }, at + 281 * M);
+    assert.deepEqual(json(union(phone, desk, at + 300 * M).entries[0].feedback.conditions), ['fog']);
+  });
+  check('arrivée annulée puis reconfirmée : jamais de réponse automatique, l’ancien débrief est seulement proposé', () => {
+    const undone = D.undo(D.reply(closed(at), 'aller', { conditions: ['wet'], grip: 'reduced' }, at + 5 * M), 'aller', at + 9 * M);
+    assert(D.clean(undone, at + 10 * M).entries[0].cancelledAt, 'annulation respectée');
+    const again = D.close(undone, { key: 'aller', how: 'confirmé' }, at + 11 * M), e = again.entries[0];
+    assert.equal(e.at, at + 11 * M); assert.equal(e.feedback, null); assert.equal(D.compare(e).kind, 'pending');
+    assert.equal(D.undoneFeedback(again, 'aller', at + 12 * M).grip, 'reduced'); assert.equal(D.undoneFeedback(again, 'autre', at + 12 * M), null);
+    assert.equal(D.undoneFeedback(closed(at), 'aller', at + M), null);
+  });
   check('route normale explicitement renseignée : concordant', () => assert.equal(D.compare(arrived([]).entries[0]).kind, 'match'));
   check('sans réponse, « Plus tard » ne compte jamais comme retour concordant', () => {
     const state = D.defer(D.close(D.begin(null, departure(), at), { key: 'aller', how: 'auto' }, at), 'aller', at);

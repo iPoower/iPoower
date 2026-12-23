@@ -68,6 +68,22 @@ check('The Garage : données enregistrées uniquement, sans inventer une mainten
   const x = F.theGarage([{ short: 'Voiture test', tire: {}, odo: [] }]);
   assert.equal(x.cars[0].odo, null); assert.match(x.cars[0].tyre, /non renseigné/);
 });
+check('Ingénieur : verdict du moment et verdict du trajet nommés séparément, consigne suivant le plus prudent', () => {
+  const base = { confidence: { level: 0, label: 'SOLIDE' }, trip: { to: 'Lieu B', dep: '2026-12-23T16:00' } }, now = lv => ({ displayLevel: lv, reason: 'Pluie' });
+  const a = F.raceEngineer({ ...base, decision: now(1), tripRisk: { lv: 0, why: '' } });
+  assert.equal(a.title, 'Maintenant VIGILANCE · trajet RAS'); assert(a.lines.includes('Verdict du trajet : RAS')); assert(a.lines.includes('Ici, maintenant : VIGILANCE · Pluie'));
+  const b = F.raceEngineer({ ...base, decision: now(0), tripRisk: { lv: 3, why: 'verglas' } });
+  assert.equal(b.title, 'Maintenant RAS · trajet DANGER'); assert.match(b.action, /reconsidérer/); assert.equal(b.state, 'prudence');
+  const c = F.raceEngineer({ ...base, decision: now(0), tripRisk: { lv: 0, indet: true, why: 'gel indéterminé' } });
+  assert.equal(c.title, 'Maintenant RAS · trajet à confirmer'); assert(!c.lines.some(l => /Verdict du trajet : RAS/.test(l)));
+  assert.equal(F.raceEngineer({ ...base, decision: now(1) }).title, 'VIGILANCE');
+  const d = F.raceEngineer({ ...base, decision: { ...now(0), label: 'ANALYSE LIMITÉE' }, tripRisk: { lv: 0, why: '' } });
+  assert.equal(d.title, 'Maintenant ANALYSE LIMITÉE · trajet RAS'); assert(!d.lines.some(l => /maintenant : RAS/.test(l)));
+});
+check('Gestion des pneus : pression cible avant ET arrière quand elles diffèrent', () => {
+  const st = axles => ({ active: { label: 'été' }, pressure: { target: 2.4, axles } }), line = a => F.tyreManagement(st(a)).lines.find(l => /Pression cible/.test(l));
+  assert.match(line({ av: 2.4, ar: 2.2 }), /AV 2,4 \/ AR 2,2 bar/); assert.match(line(null), /: 2,4 bar/);
+});
 check('Telemetry Replay : aucun calcul de vitesse ou télémétrie physique ajouté', () => {
   const x = F.telemetryReplay([{ name: 'Essai', at: 99, feedback: { conditions: ['fog'] }, start: null, end: null }], () => ({ kind: 'unknown' }));
   assert.equal(x.available, true);

@@ -171,7 +171,7 @@ const mutationsSync = [
   ['mémoire du badge envoyée à Drive', 'view', /const DRIVE_BADGE_KEY = 'twrc\.sync\.badge\.v1',/, "const DRIVE_BADGE_KEY = 'twrc.badge.v1',", s => memoryOk(s, SRC.merge)],
   ['mémoire du badge relance la synchronisation', 'view', /if \(e && e\.key === DRIVE_BADGE_KEY\) return; /, '', s => memoryOk(s, SRC.merge)],
   ['« À jour » non mémorisé', 'view', /DRIVE_BADGE\.syncedAt = Date\.now\(\); driveBadgeSave\(had\);/, 'DRIVE_BADGE.syncedAt = Date.now();', s => memoryOk(s, SRC.merge)],
-  ['synthèse rassurante malgré la coupure', 'decision', /reason: reasons\[0\] \|\| backup \|\| 'Données critiques fraîches'/, "reason: reasons[0] || 'Données critiques fraîches'", s => decisionOk(s, SRC.view)],
+  ['synthèse rassurante malgré la coupure', 'decision', /reason: reasons\[0\] \|\| vigilance \|\| backup \|\| 'Données critiques fraîches'/, "reason: reasons[0] || vigilance || 'Données critiques fraîches'", s => decisionOk(s, SRC.view)],
   ['Drive coupé compté comme sauvegardé', 'view', /ok: s\.key === 'synced' \|\| s\.key === 'sending'/, "ok: s.key !== 'action'", s => decisionOk(SRC.decision, s)],
 ];
 const tapMutations = [

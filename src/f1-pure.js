@@ -18,9 +18,12 @@ const F1Pure = (() => {
   const level = x => finite(x) ? Math.max(0, Math.min(3, Math.floor(x))) : null;
   const label = l => ['RAS', 'VIGILANCE', 'PRUDENCE', 'DANGER'][l] || 'INDISPONIBLE';   // échelle unique de l'app
   const condition = key => ({ wet: 'Chaussée humide', rain: 'Pluie', fog: 'Brume / brouillard', snow: 'Neige', ice: 'Verglas' }[key] || text(key));
-  function raceEngineer({ decision, confidence, trip, car, frost, when } = {}) {
+  // decision = « Ici, maintenant » ; tripRisk = verdict de la fenêtre du trajet. Les deux sont nommés, jamais confondus.
+  function raceEngineer({ decision, confidence, trip, car, frost, when, tripRisk: tr } = {}) {
     if (!decision || !confidence) return { state: 'indisponible', title: 'Briefing indisponible', lines: ['En attente du cockpit décisionnel.'] };
-    const risk = level(decision.displayLevel);
+    const now = level(decision.displayLevel), trajet = trip && tr && !tr.indet ? level(tr.lv) : null;
+    const nowName = text(decision.label) || (now == null ? '' : label(now));   // même mot que l'accueil (« ANALYSE LIMITÉE » n'est pas un RAS)
+    const risk = now == null ? trajet : Math.max(now, trajet ?? 0);   // la consigne suit le plus prudent des deux verdicts
     let action;
     if (confidence.level >= 2) action = 'Ne pas déduire de feu vert : actualiser les données et confirmer les pneus ou le trajet.';
     else if (risk >= 3) action = 'Danger identifié : reconsidérer le départ ou le parcours ; privilégier la sécurité.';
@@ -38,9 +41,9 @@ const F1Pure = (() => {
     const frostLine = frost && frostTxt[frost.key] ? 'Fenêtre du trajet : air min ' + num(frost.airMin) + ' °C · chaussée estimée min ' + num(frost.roadMin) + ' °C (marge de prudence ± ' + (frost.margin) + ' °C) · ' + frostWord(frost.key) : null;
     const confidenceLine = 'Confiance : ' + text(confidence.label || 'à confirmer') + (confidence.reason ? ' · ' + text(confidence.reason) : '');
     return { state: risk >= 2 || confidence.level >= 2 ? 'prudence' : 'information',
-      title: risk == null ? 'Analyse en attente' : label(risk),
-      lines: [route, ...(frostLine ? [frostLine] : []), car ? 'Voiture : ' + text(car.short || car.name || car.id) : 'Voiture active à confirmer.', confidenceLine,
-        'Priorité : ' + text(decision.reason || 'Conditions à vérifier.'), action],
+      title: risk == null ? 'Analyse en attente' : now == null ? label(risk) : !(trip && tr) ? nowName : 'Maintenant ' + nowName + ' · trajet ' + (trajet == null ? 'à confirmer' : label(trajet)),
+      lines: [route, ...(trip && tr ? ['Verdict du trajet : ' + (trajet == null ? 'à confirmer' : label(trajet)) + (tr.why ? ' · ' + text(tr.why) : '')] : []), ...(frostLine ? [frostLine] : []), car ? 'Voiture : ' + text(car.short || car.name || car.id) : 'Voiture active à confirmer.', confidenceLine,
+        'Ici, maintenant : ' + (nowName ? nowName + ' · ' : '') + text(decision.reason || 'Conditions à vérifier.'), action],
       action };
   }
   // La segmentation ne prétend jamais représenter des frontières géographiques
@@ -190,7 +193,8 @@ const F1Pure = (() => {
     if (state.tread && finite(state.tread.mm)) lines.push('Profondeur la plus faible : ' + state.tread.mm.toFixed(1).replace('.', ',') + ' mm · ' + (state.tread.est ? 'estimée par utilisateur' : 'déclarée mesurée'));
     else lines.push('Profondeur non mesurée.');
     const fr = (v, d) => v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });   // B5 : « 2,4 bar », « 49 100 km »
-    if (state.pressure && finite(state.pressure.target)) lines.push('Pression cible enregistrée : ' + fr(state.pressure.target, 1) + ' bar (pas une mesure actuelle).');
+    const ax = state.pressure && state.pressure.axles, both = ax && finite(ax.av) && finite(ax.ar);
+    if (state.pressure && finite(state.pressure.target)) lines.push('Pression cible enregistrée : ' + (both ? 'AV ' + fr(ax.av, 1) + ' / AR ' + fr(ax.ar, 1) : fr(state.pressure.target, 1)) + ' bar (pas une mesure actuelle).');
     else lines.push('Pression cible non renseignée.');
     if (state.mount && finite(state.mount.kmSince)) lines.push('Depuis le montage : ' + fr(state.mount.kmSince, 0) + ' km calculés sur les relevés disponibles.');
     if (Array.isArray(state.maint) && state.maint.length) lines.push(...state.maint.slice(0, 3).map(x => text(x.text)));

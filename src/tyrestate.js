@@ -228,7 +228,7 @@ function tyreState(car, opt = {}) {
   const target = typeof pressTarget === 'function' ? pressTarget(t.press) : num(pz);
   const pc = t.pchk || {}, pcAge = days(pc.date);
   const pressure = { target, src: target != null ? 'VEHICLE_MANUFACTURER' : null, axles: ax ? { av: num(ax[1]), ar: num(ax[2]) } : null,
-    check: pc.date ? { date: pc.date, T: num(pc.T), ageD: pcAge, fresh: fresh(pcAge, TS_PRESS), src: 'USER_MEASURED' } : null, sensor: null };
+    check: pc.date ? { date: pc.date, T: num(pc.T), av: num(pc.av), ar: num(pc.ar), ageD: pcAge, fresh: fresh(pcAge, TS_PRESS), src: 'USER_MEASURED' } : null, sensor: null };
   // essieux : même modèle avant/arrière (Race Control ne stocke qu'un jeu) ; pressions distinctes si saisies ; rien d'inventé
   const axle = (p, d) => ({ model: t.brand && t.model ? `${t.brand} ${t.model}` : null, size: t.size || null, dot: dot ? dot.raw : null, tread: d, press: p });
   const trDiff = tx.av != null && tx.ar != null && Math.abs(tx.av - tx.ar) >= 0.5;

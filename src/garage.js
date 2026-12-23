@@ -61,6 +61,7 @@ const Garage = (() => {
           size: str(t.size) || null,
           tread: state.tread && val(state.tread.mm) != null ? { mm: state.tread.mm, estimated: !!state.tread.est, date: state.tread.date || null } : null,
           pressure: state.pressure && val(state.pressure.target) != null ? { bar: state.pressure.target, checked: lastPressure && lastPressure.date || null,
+            measured: lastPressure && (val(lastPressure.av) != null || val(lastPressure.ar) != null) ? { av: val(lastPressure.av), ar: val(lastPressure.ar) } : null,
             axles: state.pressure.axles && { ...state.pressure.axles } } : null,
           dot: state.dot && state.dot.txt || null,
           mount: state.mount && state.mount.date || null,
@@ -112,7 +113,7 @@ const Garage = (() => {
       const role = place && place === str(trip.from) ? 'from' : place && place === str(trip.to) ? 'to' : 'mid';
       const hourOf = v => v ? String(v).slice(0, 13) : null, hAt = hourOf(at);
       const prudence = !!hAt && (role === 'to' && trip.arr && hAt < hourOf(trip.arr) || role === 'from' && trip.dep && hAt > hourOf(trip.dep));
-      return { at, place, role, prudence, f: Number.isFinite(q.f) ? q.f : null, temperature: Number.isFinite(h.T) ? h.T : null,
+      return { at, passage, place, role, prudence, f: Number.isFinite(q.f) ? q.f : null, temperature: Number.isFinite(h.T) ? h.T : null,
         rain: !!rain, snow: !!snow, fog: !!fog, frost, visibility: val(h.vis), sun: h.code === 0 || h.code === 1,
         wind: !!wind, windDirection: direction, windSpeed: val(h.wind), gust: val(h.gust),
         phase: daylight(passage, source && source.days), received: known ? received : null,

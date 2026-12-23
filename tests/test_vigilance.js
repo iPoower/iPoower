@@ -78,6 +78,12 @@ const plain = x => JSON.parse(JSON.stringify(x));
   assert.notEqual(keepExpired, block, 'contre-épreuve construite');
   at = Date.parse('2026-11-09T16:30:00Z'); mutant = make(keepExpired); await mutant.fetch(orange); at = Date.parse('2026-11-10T23:30:00Z');
   assert.doesNotMatch(plain(mutant.render()).html, /Vigilance non disponible/, 'la contre-épreuve affiche encore un bulletin échu');
+  // Constat du 23/12/2026 : la source répond (200) mais son dernier bulletin est échu. Panne datée, aucun niveau, aucun faux vert.
+  at = Date.parse('2026-12-23T08:00:00Z'); const frozen = make(block);
+  const old = plain(await frozen.fetch({ records: ['J', 'J1'].map(echeance => ({ fields: { domain_id: '80', phenomenon: 'vent', color: 'vert', echeance, product_datetime: '2026-12-17T15:30:00+00:00', begin_time: '2026-12-17T15:00:00+00:00', end_time: '2026-12-18T23:00:00+00:00' } })) }));
+  assert.equal(old.state.state, 'unread'); assert.equal(old.state.expiredAt, Date.parse('2026-12-17T15:30:00Z')); assert.equal(old.state.items.length, 0);
+  assert.match(old.html, /Source interrompue : dernier bulletin reçu le 17\/12\/2026/); assert.doesNotMatch(old.html, /VERTE|pill/);
+  console.log('✅ Source interrompue : bulletin échu daté, aucun niveau affiché');
   console.log('✅ Code 80 exact · J/J1 · bulletin daté · département distinct du phénomène · absence, illisible et expiré sans faux vert');
   console.log('✅ Jour réel de la vigilance : J1 devient aujourd’hui après minuit · niveau rattaché à son jour · vert sans phénomène · échu masqué · 2 contre-épreuves détectées');
 })().catch(e => { console.error(e); process.exitCode = 1; });

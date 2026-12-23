@@ -74,7 +74,12 @@ const Debrief = (() => {
       Number(!!b.feedback) - Number(!!a.feedback) || Number(b.deferred) - Number(a.deferred) ||
       (JournalArchive.encode(a) < JournalArchive.encode(b) ? -1 : JournalArchive.encode(a) > JournalArchive.encode(b) ? 1 : 0);
     const entries = [...groups.values()].map(rows => {
-      rows.sort(compare); const chosen = { ...rows[0] };
+      rows.sort(compare);
+      // Même trajet confirmé une seconde fois (autre appareil pas encore synchronisé) : l'arrivée débriefée reste affichée, comme
+      // sur un seul appareil où close() garde la première. Une arrivée annulée ne revient jamais ; l'archive garde tout.
+      const undone = new Set(rows.filter(e => e.cancelledAt).map(e => e.at));
+      const told = rows[0].cancelledAt || rows[0].feedback ? null : rows.find(e => e.feedback && !undone.has(e.at));
+      const chosen = { ...(told || rows[0]) };
       // La projection peut choisir un retour plus récent sans effacer la
       // prévision d'un autre instantané. Toutes les sources restent archivées.
       if (!chosen.start) chosen.start = rows.find(e => e.at === chosen.at && e.start)?.start || null;
@@ -111,6 +116,11 @@ const Debrief = (() => {
     const state = clean(v, now), e = state.entries.find(e => e.key === tripKey), f = feedback({ ...value, at: now }, now);
     if (e && f) { e.feedback = f; e.deferred = false; }
     return clean(state, now);
+  }
+  // Dernier débrief d'une arrivée annulée de ce trajet : sert à préremplir le formulaire, jamais à répondre à la place du conducteur.
+  function undoneFeedback(v, tripKey, now = Date.now()) {
+    const rows = JournalArchive.collect(v).records.map(raw => entry(JSON.parse(raw), now)).filter(e => e && e.key === tripKey && e.cancelledAt && e.feedback);
+    return rows.length ? rows.reduce((a, b) => b.feedback.at > a.feedback.at ? b : a).feedback : null;
   }
   function defer(v, tripKey, now = Date.now()) {
     const state = clean(v, now), e = state.entries.find(e => e.key === tripKey);
@@ -157,5 +167,5 @@ const Debrief = (() => {
     return { total: entries.length, answered: entries.filter(e => e.feedback).length,
       comparable: counts.match + counts.missed + counts.unused + counts.mixed, counts };
   }
-  return { LIMIT, CONDITIONS, LABELS, thermal, field, batteryRate, clean, begin, close, reply, defer, snooze, possibleDuplicates, undo, compare, stats };
+  return { LIMIT, CONDITIONS, LABELS, thermal, field, batteryRate, clean, begin, close, reply, undoneFeedback, defer, snooze, possibleDuplicates, undo, compare, stats };
 })();

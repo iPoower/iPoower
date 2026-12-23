@@ -22,12 +22,16 @@ function f1Panel(id, title, desc, body) {
     '><summary><span class="ic" aria-hidden="true">🏎️</span><span class="tt">' + esc(title) + '</span><span class="ln">' + esc(desc) +
     '</span></summary><div class="lab-sp">' + body + '</div></details>';
 }
+// Verdict de la fenêtre du trajet : le même tripRisk que le bandeau d'accueil (jamais pour une monte générique ou une météo absente).
+function f1TripRisk(t) {
+  return t && Array.isArray(t.seq) && t.seq.length && Array.isArray(t.res) && t.res.length && !t.res.every(r => carProfile(r.c).generic) ? tripRisk(t) : null;
+}
 function f1BriefingHtml() {
   const snap = APP_CONTEXT.snapshot;
   const confidence = DECISION_LAST && DECISION_LAST.confidence;
   const x = F1Pure.raceEngineer({ decision: DECISION_LAST && DECISION_LAST.decision,
     confidence: confidence && { ...confidence, reason: (confidence.reasons || []).join(' · ') }, trip: snap && (snap.activeTrip || snap.nextTrip),
-    car: appActiveCar(), frost: (() => { const tf = tripFrost(); return tf && tf.fr; })(),
+    car: appActiveCar(), tripRisk: f1TripRisk(snap && (snap.activeTrip || snap.nextTrip)), frost: (() => { const tf = tripFrost(); return tf && tf.fr; })(),
     when: (() => { const t = snap && (snap.activeTrip || snap.nextTrip); return t ? tripWhen(t.dep) : ''; })() });
   const speak = x.state !== 'indisponible' ? '<button class="btn sm" data-act="race-speak">🔊 Écouter le briefing</button>' : '';
   return f1Panel('raceEngineer', 'INGÉNIEUR DE COURSE', x.title, '<ul class="lab-why">' + x.lines.map(f1Line).join('') +
@@ -217,7 +221,8 @@ function f1Speak(button) {
   }
   const snap = APP_CONTEXT.snapshot;
   const lines = F1Pure.raceEngineer({ decision: DECISION_LAST && DECISION_LAST.decision,
-    confidence: DECISION_LAST && DECISION_LAST.confidence, trip: snap && (snap.activeTrip || snap.nextTrip), car: appActiveCar() }).lines;
+    confidence: DECISION_LAST && DECISION_LAST.confidence, trip: snap && (snap.activeTrip || snap.nextTrip), car: appActiveCar(),
+    tripRisk: f1TripRisk(snap && (snap.activeTrip || snap.nextTrip)) }).lines;
   synth.cancel();
   const voice = new SpeechSynthesisUtterance(lines.join('. '));
   voice.lang = 'fr-FR'; voice.rate = 0.95;

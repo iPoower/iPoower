@@ -52,6 +52,7 @@ const TL_STALE_AFTER_MIN = 60;   // météo reçue il y a plus de 60 min = péri
 // 0 km/h est une MESURE (voiture arrêtée), pas une vitesse inconnue (null) : sous ce seuil la gomme ne chauffe pas, elle évolue comme à l'arrêt.
 // La vitesse suivie est une moyenne depuis le départ : un arrêt court au milieu d'un roulage ne passe pas sous ce seuil.
 const TL_STOP_KMH = 3;
+const TL_HIST_MAX_MIN = 24 * 60;   // relevé de roulage plus ancien : la voiture a pu rouler sans suivi, l'historique redevient inconnu
 // Minimum légal de sculpture (France) : en dessous, le pneu est un état critique qui prime sur tout indice calculé.
 const TL_LEGAL_MM = 1.6;
 // Chaussée mouillée / humide : copie de ROAD_POLICY (engine.js), verrouillée par tests/test_road_policy.js
@@ -161,7 +162,9 @@ function tyreLab(input) {
     return { T, km };
   }
   // état de départ : mémoire thermique (dernier état connu) sinon pneu froid à l'environnement (hypothèse prudente)
-  const hist = inp.history && finite(inp.history.T) && Number.isFinite(mins(inp.history.at)) && mins(inp.history.at) <= nowM ? inp.history : null;
+  const known = inp.history && finite(inp.history.T) && Number.isFinite(mins(inp.history.at)) && mins(inp.history.at) <= nowM ? inp.history : null;
+  // Au-delà de TL_HIST_MAX_MIN, la voiture a pu rouler sans suivi : l'ancien relevé ne prouve ni un arrêt continu, ni sa durée.
+  const oldDays = known && nowM - mins(known.at) > TL_HIST_MAX_MIN ? Math.floor((nowM - mins(known.at)) / 1440) : 0, hist = oldDays ? null : known;
   const drv = inp.drive && inp.drive.active && Number.isFinite(mins(inp.drive.since)) ? inp.drive : null;
   const v = drv ? n(drv.speedKmh) : null, stopped = !!drv && v != null && v < TL_STOP_KMH;
   const why = [];
@@ -181,7 +184,7 @@ function tyreLab(input) {
     T = evolve(hist.T, at, nowM, null).T; phase = 'parked';
     why.push(`À l’arrêt depuis ${parkedMin < 90 ? Math.round(parkedMin) + ' min' : r1(parkedMin / 60) + ' h'} (dernier état estimé ${r0(hist.T)} °C)`);
     if (hist.source === 'manual') why.push('Dernier roulage saisi par vous : départ supposé froid, température estimée');
-  } else { T = eNow.Tenv; phase = 'unknown'; why.push('Historique de roulage inconnu : pneu supposé froid (hypothèse prudente)'); }
+  } else { T = eNow.Tenv; phase = 'unknown'; why.push(oldDays ? `Dernier roulage enregistré il y a ${oldDays} jour${oldDays > 1 ? 's' : ''} : trop ancien pour connaître l’arrêt réel, pneu supposé froid (hypothèse prudente)` : 'Historique de roulage inconnu : pneu supposé froid (hypothèse prudente)'); }
   why.unshift(`Air : ${r1(eNow.Ta)} °C`, `Chaussée estimée : ${r1(eNow.Tr)} °C`);
   why.push(`Pneu ${TYPES[type]}${d && d.si ? ' · indice de vitesse ' + d.si + ' (sans effet sur la fenêtre thermique)' : ''}`, `Chaussée : ${SURF_TXT[eNow.surf]}${eNow.reported ? ' (signalée par vous)' : ''}`);
   /* ---------- 5. incertitude, état, fenêtre ---------- */

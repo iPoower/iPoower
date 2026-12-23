@@ -169,7 +169,7 @@ function garageTripHtml(scene, active) {
     '<figcaption>PRÉVISUALISATION ILLUSTRATIVE · SCHÉMA SANS ÉCHELLE<br>Animation en boucle, sans suivi GPS.</figcaption></figure>' +
     '<div class="twin-tools"><label class="btn sm twin-motion"><input id="garageMotion" type="checkbox" checked> Animations</label><span class="sub">' +
     (scene.animate && active ? 'Pause automatique hors écran.' : 'Vue statique · données à confirmer ou cache.') + '</span></div>' +
-    (samples.length ? '<ol class="twin-samples">' + samples.map(s => '<li data-role="' + esc(s.role || 'mid') + '"' + (s.prudence ? ' data-prudence="1"' : '') + '><small>POINT ' + s.index + ' / ' + scene.count + ' · ' + ({ from: 'DÉPART', to: 'ARRIVÉE', mid: 'PASSAGE' }[s.role] || 'PASSAGE') + (s.at ? ' · ' + (s.prudence ? 'MÉTÉO DE ' : '') + esc(s.at.slice(11,16)) : '') + '</small><b>' +
+    (samples.length ? '<ol class="twin-samples">' + samples.map(s => '<li data-role="' + esc(s.role || 'mid') + '"' + (s.prudence ? ' data-prudence="1"' : '') + '><small>POINT ' + s.index + ' / ' + scene.count + ' · ' + ({ from: 'DÉPART', to: 'ARRIVÉE', mid: 'PASSAGE' }[s.role] || 'PASSAGE') + garagePointTime(s) + '</small><b>' +
       (s.temperature == null ? 'Température indisponible' : f1(s.temperature) + ' °C') + '</b>' + (s.place ? '<span>' + esc(s.place) + (s.prudence ? ' · lecture de prudence : même heure évaluée aux deux extrémités' : '') + '</span>' : '') +
       '<span>' + esc(garageWeatherText(s).join(' · ')) + '</span></li>').join('') + '</ol>' : '<p class="garage-empty">Prévisions de ce trajet absentes. Aucun effet météo représenté.</p>') +
     uxFold('garage-sources', 'Sources et confiance', '<p class="sub">Planning : contexte partagé du prochain trajet. Météo : ' + (scene.demo ? 'simulation du mode démonstration, pas une prévision réelle.' : 'prévisions Open-Meteo du parcours déjà chargées lorsqu’elles sont disponibles, pas une observation terrain.') + '</p>' +
@@ -178,8 +178,26 @@ function garageTripHtml(scene, active) {
         ' · ' + esc(({FRESH:'frais',AGING:'à confirmer',STALE:'ancien',UNKNOWN:'âge inconnu'}[s.fresh] || 'âge inconnu')) + (s.cache ? ' · cache' : '') + '</li>').join('') + '</ul>' +
       '<p class="sub">Jusqu’à trois points existants sont montrés. Leur espacement est schématique : aucune distance, vitesse, adhérence ni température mesurée de chaussée n’est déduite du dessin. Le sens du vent reste absent si la prévision ne le fournit pas.</p>', 'Prévisions · réception · limites') + '</div>';
 }
+// Heure d'un point : le passage prévu d'abord ; l'heure de la météo lue est nommée dès qu'elle en diffère (arrivée 16:40, météo de 16:00).
+function garagePointTime(s) {
+  const hm = v => esc(v.slice(11, 16)), wx = s.at ? ' · MÉTÉO DE ' + hm(s.at) : '';
+  return s.prudence || !s.passage ? wx : ' · ' + hm(s.passage) + (s.at && s.at !== s.passage ? wx : '');
+}
 function garagePressure(p) {
   return !p ? 'Cible non renseignée' : p.axles ? 'AV ' + f1(p.axles.av) + ' / AR ' + f1(p.axles.ar) + ' bar' : f1(p.bar) + ' bar';
+}
+// Valeurs réellement mesurées au dernier contrôle daté (centième conservé) ; un essieu non mesuré est dit, jamais recopié de l'autre.
+function garageMeasured(m) {
+  if (!m) return 'aucune valeur mesurée enregistrée';
+  const n = v => v == null ? 'non mesuré' : v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' bar';
+  return 'mesuré AV ' + n(m.av) + ' / AR ' + n(m.ar);
+}
+// Comparaison : toutes les voitures équipées sont évaluées sur le MÊME trajet et la même météo, même quand une seule est confirmée
+// (le trajet, lui, reste évalué avec la voiture confirmée). Lecture seule : l'instantané partagé n'est jamais modifié.
+function garageCompareTrip(trip) {
+  if (!trip || !Array.isArray(trip.seq) || !trip.seq.length || !Array.isArray(trip.res)) return trip;
+  const extra = TCARS().filter(c => hasTires(c) && !carProfile(c).generic && !trip.res.some(r => r && r.c && r.c.id === c.id)).map(c => ({ c, w: windowAssess(c, trip.seq, 'trip') })).filter(r => r.w);
+  return extra.length ? { ...trip, res: [...trip.res, ...extra] } : trip;
 }
 // « Données insuffisantes » : chaque donnée manquante porte SON action (ouvre et focalise le champ existant du panneau
 // Paramètres via « garage-quick » ; aucune valeur n'est saisie ici). Une ligne sans action reste une information.
@@ -203,7 +221,7 @@ function garageCompareHtml(cars, trip, scene) {
     return '<article class="twin-compare"><h4>' + esc(c.name) + '</h4><span class="decision-confidence ' + (r.level == null ? 'lvx' : 'lv' + r.level) + '">' + esc(r.label) + '</span>' +
       '<dl><dt>Monte déclarée</dt><dd>' + esc(t ? [t.type,t.model || 'Modèle absent',t.size || 'Dimensions absentes'].join(' · ') : 'Non confirmée') + '</dd>' +
       '<dt>Usure</dt><dd>' + (t && t.tread ? f1(t.tread.mm) + ' mm · ' + (t.tread.estimated ? 'estimée, à mesurer' : 'mesure déclarée') + (t.tread.date ? ' · ' + garageDate(t.tread.date) : ' · date inconnue') : 'Aucune profondeur disponible') + '</dd>' +
-      '<dt>Pression cible</dt><dd>' + esc(garagePressure(t && t.pressure)) + '</dd><dt>Contrôle déclaré</dt><dd>' + (t && t.pressure && t.pressure.checked ? garageDate(t.pressure.checked) + ' · aucune valeur mesurée enregistrée' : 'Aucun contrôle daté') + '</dd></dl>' +
+      '<dt>Pression cible</dt><dd>' + esc(garagePressure(t && t.pressure)) + '</dd><dt>Contrôle déclaré</dt><dd>' + (t && t.pressure && t.pressure.checked ? garageDate(t.pressure.checked) + ' · ' + esc(garageMeasured(t.pressure.measured)) : 'Aucun contrôle daté') + '</dd></dl>' +
       (r.reasons.length ? '<ul class="lab-why">' + r.reasons.map(x=>'<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="sub">' + (r.level == null ? 'Vigilances du trajet non évaluables.' : 'Aucun signal critique calculé à partir de ces prévisions ; ce n’est pas une garantie de sécurité.') + '</p>') +
       garageTodoHtml(r.missing, c.id) + '</article>';
   }).join('') + '</div>';
