@@ -86,7 +86,7 @@ jobs:
         if: steps.build.outputs.go == '1'
         run: |
           npm ci --prefix tools/cloudflare --ignore-scripts --no-audit --no-fund
-          [ "$(tools/cloudflare/node_modules/.bin/wrangler --version | tail -1)" = "4.168.0" ] || { echo "::error::wrangler inattendu"; exit 1; }
+          [ "$(tools/cloudflare/node_modules/.bin/wrangler --version | tail -1)" = "4.173.1" ] || { echo "::error::wrangler inattendu"; exit 1; }
       - name: Projet en envoi direct (créé une seule fois, sans connexion Git)
         if: steps.build.outputs.go == '1'
         env:
@@ -139,6 +139,9 @@ jobs:
             done <<< "$expected"
             printf '%s\n' "$headers" | grep -qi '^set-cookie:' && { echo "::error::Cookie inattendu sur $path"; exit 1; }
           done
+          # Adresse inconnue : vraie réponse 404 (404.html du build), jamais l'app en 200. `-f` rend une erreur sur 404 : seul le code est relu.
+          for i in $(seq 1 18); do miss=$(c -o /dev/null -w '%{http_code}' "$url/adresse-inconnue-$GITHUB_RUN_ID$i" 2>/dev/null || true); [ "$miss" = 404 ] && break; sleep 10; done
+          [ "$miss" = 404 ] || { echo "::error::Adresse inconnue servie avec le code $miss au lieu de 404"; exit 1; }
           c -I -H "Origin: $url" "https://ipoower.github.io/iPoower/race-control/obs.json" | grep -qi '^access-control-allow-origin: \*' || { echo "::error::Données du relais non lisibles depuis l'origine dédiée (CORS)"; exit 1; }
           echo "✅ Origine dédiée : $LIVE_SHA servi (build de $SRC_SHA), octets identiques, en-têtes exacts et CORS des données vérifiés"
       - name: Données de l'origine dédiée (TWRC_DATA_BASE, flux routier en JSON et sa fraîcheur)
