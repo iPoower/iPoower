@@ -47,7 +47,8 @@ try {
     assert.equal(r.status, 0, 'le relais isolé doit réussir avec les fixtures');
     assert(!fs.existsSync(marker), 'aucun script de production exécuté');
     const obs = JSON.parse(fs.readFileSync(path.join(data, 'obs.json')));
-    assert.equal(obs.relay.cfg, 'ok'); assert.equal(obs.morning.sent, 1, 'anti-doublon conservé');
+    assert.equal(obs.relay.cfg, 'ok'); assert.equal(tryUnseal(obs.state, RC_KEY_TEST).morning.sent, 1, 'anti-doublon conservé');
+    assert.equal(obs.morning, undefined, 'mémoire chiffrée, jamais en clair');
     assert.equal(obs.relay.cal, 'ok');
     assert(tryUnseal(JSON.parse(fs.readFileSync(path.join(data, 'calendar.sealed.json'))), APP_KEY_TEST));
     assert(!fs.existsSync(path.join(trusted, 'obs.json')), 'sorties exclusivement dans les données');

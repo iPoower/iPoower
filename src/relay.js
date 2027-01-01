@@ -8,7 +8,7 @@ const dir = __dirname, crypto = require('crypto');
 // fichiers issus de gh-pages sont des JSON copiés dans un dossier de données.
 const dataDir = process.env.RC_RELAY_DATA ? path.resolve(process.env.RC_RELAY_DATA) : dir;
 // Deux clés indépendantes, sans repli de l'une sur l'autre :
-//  - RC_KEY  (secret GitHub) : ouvre uniquement la configuration du relais (relay-config.sealed.json) ;
+//  - RC_KEY  (secret GitHub) : ouvre la configuration du relais (relay-config.sealed.json) et sa mémoire chiffrée (obs.json, champ state) ;
 //  - APP_KEY (secret GitHub, = code de déverrouillage de l'app) : chiffre uniquement l'agenda (calendar.sealed.json), que l'app ouvre avec le même code.
 const normKey = s => String(s || '').trim().replace(/^["'«\s]+|["'»\s]+$/g, '').toLowerCase();
 function unsealWith(S, pass) {
@@ -25,12 +25,13 @@ function openCfg() {
   if (fs.existsSync(plainFile)) return JSON.parse(fs.readFileSync(plainFile, 'utf8'));
   return openSealedCfg(JSON.parse(fs.readFileSync(path.join(dir, 'relay-config.sealed.json'), 'utf8')));
 }
+// Borne le travail avant PBKDF2 ; aucun paramètre KDF fourni par la production.
+const validEnvelope = S => !!S && S.v === 1 && S.kdf === 'PBKDF2-SHA256' && S.it === 600000 &&
+  typeof S.s === 'string' && Buffer.from(S.s, 'base64').length === 16 &&
+  typeof S.i === 'string' && Buffer.from(S.i, 'base64').length === 12 &&
+  typeof S.c === 'string' && S.c.length <= 2000000 && Buffer.from(S.c, 'base64').length >= 16;
 function openSealedCfg(S) {
-  // Borne le travail avant PBKDF2 ; aucun paramètre KDF fourni par la production.
-  if (!S || S.v !== 1 || S.kdf !== 'PBKDF2-SHA256' || S.it !== 600000 ||
-      typeof S.s !== 'string' || Buffer.from(S.s, 'base64').length !== 16 ||
-      typeof S.i !== 'string' || Buffer.from(S.i, 'base64').length !== 12 ||
-      typeof S.c !== 'string' || S.c.length > 2000000 || Buffer.from(S.c, 'base64').length < 16) throw new Error('Enveloppe de configuration invalide');
+  if (!validEnvelope(S)) throw new Error('Enveloppe de configuration invalide');
   const app = normKey(process.env.APP_KEY);
   // clé du relais uniquement (RC_KEY), jamais APP_KEY : une clé du relais égale au code de l'app est refusée, même par valeur.
   const keys = [['RC_KEY', normKey(process.env.RC_KEY)]].filter(([, k]) => k);
@@ -51,7 +52,16 @@ const E = ctx.E;
 // moteur de preuves v2 (mode fantôme) : chargé s'il est publié avec le relais ; son absence ne change rien au relais
 let EV = null; try { const f = path.join(dir, 'evidence.js'); if (fs.existsSync(f)) { vm.runInContext(fs.readFileSync(f, 'utf8') + ';this.EV={evidenceEngine};', ctx); EV = ctx.EV; } } catch (e) { console.log('Moteur v2 indisponible', e.message); }
 const obsFile = path.join(dataDir, 'obs.json');
-const prev = fs.existsSync(obsFile) ? JSON.parse(fs.readFileSync(obsFile, 'utf8')) : { stations: {}, notified: null };
+const prev = fs.existsSync(obsFile) ? JSON.parse(fs.readFileSync(obsFile, 'utf8')) : { stations: {} };
+// Mémoire du relais (anti-doublon des notifications, état du matin, journal v1 / v2) : chiffrée avec RC_KEY, à taille fixe.
+// obs.json et les journaux GitHub sont publics : rien n'y dépend des trajets, de l'agenda ou des jours travaillés.
+const STATE_PAD = 4096, CAL_PAD = 24576, STATE_KEYS = ['notified', 'calNotified', 'lastPush', 'morning'];
+function openState(prev, key) {
+  const pick = o => Object.fromEntries(STATE_KEYS.filter(k => o && o[k] != null).map(k => [k, o[k]]));
+  if (!prev.state) return pick(prev);   // dernière publication en clair (avant le chiffrement) : reprise une fois, sans doublon
+  try { if (!key || !validEnvelope(prev.state)) throw new Error('état'); return pick(unsealWith(prev.state, key)); }
+  catch (e) { console.log('Mémoire du relais illisible : nouvelle mémoire'); return {}; }
+}
 
 // ---- textes des notifications : fonctions pures (tests/test_relay_texts.js) ----
 // Monte (retour du 01/12/2026) : la fiche des voitures du relais est figée au dernier chiffrement de sa configuration et ne suit
@@ -164,12 +174,27 @@ function dayTags(cur, text) {
   if (tag('conges?') || tag('vacances')) cur.dayOff = true;
   if (tag('travail')) cur.dayWork = true;
 }
-function parseIcs(txt) {
-  const lines = txt.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/), evs = []; let cur = null;
+// Adresse de l'agenda lu (adresse iCal Google) : sert seulement à reconnaître MA réponse dans une invitation. Jamais journalisée.
+function mailKey(v) {
+  const m = /^([^@\s]+)@([^@\s]+)$/.exec(String(v || '').trim().toLowerCase()); if (!m) return null;
+  return /^(gmail|googlemail)\.com$/.test(m[2]) ? m[1].split('+')[0].replace(/\./g, '') + '@gmail.com' : m[0];
+}
+function calendarOwner(url) {
+  try { const m = /\/calendar\/ical\/([^/]+)\//.exec(new URL(url).pathname); return m ? mailKey(decodeURIComponent(m[1])) : null; } catch (e) { return null; }
+}
+// Invitation : seul un « oui » ou un « peut-être » compte. Sans réponse (valeur par défaut de la norme) ou refusée, elle est ignorée.
+function notAccepted(line, me) {
+  const ln = line.replace(/"[^"]*"/g, ''), m = /:\s*mailto:([^\s]+)\s*$/i.exec(ln); if (!me || !m || mailKey(m[1]) !== me) return false;
+  const p = /;PARTSTAT=([A-Z-]+)/i.exec(ln); return !['ACCEPTED', 'TENTATIVE'].includes(p ? p[1].toUpperCase() : 'NEEDS-ACTION');
+}
+function parseIcs(txt, me = null) {
+  const lines = txt.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/), evs = []; let cur = null, alarm = false;
   for (const ln of lines) {
+    if (/^(BEGIN|END):VALARM$/i.test(ln)) { alarm = /^B/i.test(ln); continue; }
     if (ln === 'BEGIN:VEVENT') { cur = { exdate: [] }; continue; }
     if (ln === 'END:VEVENT') { if (cur) evs.push(cur); cur = null; continue; }
     if (!cur) continue;
+    if (/^ATTENDEE[;:]/i.test(ln)) { if (!alarm && notAccepted(ln, me)) cur.ignored = true; continue; }   // un rappel par e-mail (VALARM) porte aussi mon adresse
     const i = ln.indexOf(':'); if (i < 0) continue;
     const head = ln.slice(0, i), val = ln.slice(i + 1), [name, ...pr] = head.split(';'), params = pr.join(';');
     if (name === 'DTSTART') cur.start = icsDate(val, params);
@@ -195,7 +220,7 @@ function expand(evs, from, to) {
   const ymd = ms => new Date(ms).toISOString().slice(0, 10), noon = d => Date.parse(d.slice(0, 10) + 'T12:00:00Z');
   const ints = v => String(v || '').split(',').map(Number).filter(n => Number.isInteger(n) && n !== 0);
   evs.forEach(e => {
-    if (!e.start || e.status === 'CANCELLED') return;
+    if (!e.start || e.status === 'CANCELLED' || e.ignored) return;
     const durMin = e.end ? (Date.parse(e.end.s + ':00Z') - Date.parse(e.start.s + ':00Z')) / 60000 : e.start.allDay ? 1440 : 60;
     const push = s => { const end = new Date(Date.parse(s + ':00Z') + durMin * 60000).toISOString().slice(0, 16);
       if (s <= to && end > from && !e.exdate.includes(s) && (e.recId || !over.has(e.uid + '|' + s))) out.push({ ...e, s, e: end }); };
@@ -288,9 +313,11 @@ async function geocodeLoc(q) {
   }
   return null;
 }
-function sealWith(pass, obj) {
+// pad : taille claire arrondie au multiple supérieur (espaces finaux, ignorés par JSON.parse), pour que la taille publiée ne dise rien.
+function sealWith(pass, obj, pad = 0) {
+  const json = JSON.stringify(obj), n = Buffer.byteLength(json), text = pad ? json + ' '.repeat(Math.ceil(n / pad) * pad - n) : json;
   const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12), key = crypto.pbkdf2Sync(pass, salt, 600000, 32, 'sha256');
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv), ct = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final(), c.getAuthTag()]);
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv), ct = Buffer.concat([c.update(text, 'utf8'), c.final(), c.getAuthTag()]);
   return { v: 1, kdf: 'PBKDF2-SHA256', it: 600000, s: salt.toString('base64'), i: iv.toString('base64'), c: ct.toString('base64') };
 }
 
@@ -430,17 +457,17 @@ async function calendarSync(out) {
     // On conserve donc toute la fenêtre en ordre chronologique. Les événements
     // sans lieu/#pasdetrajet ne déclenchent aucun géocodage et les caches geo,
     // ROUTES et CITY existants mutualisent les calculs des autres événements.
-    const occ = expand(parseIcs(await r.text()), from.slice(0, 10) + 'T00:00', to);
+    const occ = expand(parseIcs(await r.text(), calendarOwner(url)), from.slice(0, 10) + 'T00:00', to);
     // jours de congé (#conges) et jours travaillés forcés (#travail) : lus sur TOUTES les occurrences, même sans lieu ;
     // publiés uniquement dans l'agenda chiffré, jamais dans obs.json ni dans les journaux (une absence du domicile est sensible).
     const offSet = new Set(), workSet = new Set(), d1 = from.slice(0, 10), d2 = to.slice(0, 10);
     for (const e of occ) { if (e.dayOff) daysOf(e, d1, d2).forEach(d => offSet.add(d)); if (e.dayWork) daysOf(e, d1, d2).forEach(d => workSet.add(d)); }
-    const geo = {}, events = []; let calNoPlace = 0;
+    const geo = {}, events = [];
     for (const e of occ) {
       const loc = typeof e.loc === 'string' ? e.loc.trim() : '';
       // Race Control est un moteur de trajets : un rappel/note sans champ Lieu ne doit jamais
       // devenir un rendez-vous de déplacement ni perturber l'alerte de fraîcheur de l'Agenda.
-      if (loc.length <= 2) { calNoPlace++; continue; }
+      if (loc.length <= 2) continue;
       // #pasdetrajet peut garder son lieu dans le programme chiffré, mais ne déclenche ni géocodage ni route.
       // R2-03 · Un rendez-vous HORAIRE « Disponible » (TRANSP:TRANSPARENT) non plus, sauf #trajet : ni route, ni alerte,
       // jamais l'origine du suivant. « Toute la journée » n'est pas concerné (l'agenda le marque « Disponible » par défaut).
@@ -451,20 +478,19 @@ async function calendarSync(out) {
         : geo[loc] !== undefined ? geo[loc] : (geo[loc] = await geocodeLoc(loc));
       events.push({ id: calendarEventId(e), t: e.title || 'Rendez-vous', s: e.s, e: e.e, allDay: !!e.start.allDay, loc, lat: g ? g.lat : null, lon: g ? g.lon : null, label: g ? g.label : null, mode: e.mode || null, ...(free ? { free: true } : {}) });
     }
-    out.relay.calNoPlace = calNoPlace;
-    out.relay.calSkip = events.filter(x => x.mode === 'pasdetrajet').length;
-    out.relay.calN = events.length; out.relay.calGeo = events.filter(x => x.lat != null).length;
-    if (cfg) { try { await planLegs(events, (cfg.origins && cfg.origins[0]) || cfg.home); out.relay.calLegs = events.reduce((n, e) => n + (e.legs || []).length, 0); out.relay.calRouted = events.reduce((n, e) => n + (e.legs || []).filter(l => l.routed).length, 0); } catch (e) { out.relay.calLegErr = String(e.message || e).slice(0, 80); } }
+    // aucun compteur public : le nombre de rendez-vous, de lieux ou de trajets reste dans l'agenda chiffré
+    if (cfg) { try { await planLegs(events, (cfg.origins && cfg.origins[0]) || cfg.home); } catch (e) { out.relay.calLegErr = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 80); } }
     delete out.relay.calUrlDiag;
     const off = [...offSet].sort(), work = [...workSet].sort();
-    fs.writeFileSync(path.join(dataDir, 'calendar.sealed.json'), JSON.stringify(sealWith(pass, { v: 2, updated: new Date().toISOString(), events, off, work })));
+    fs.writeFileSync(path.join(dataDir, 'calendar.sealed.json'), JSON.stringify(sealWith(pass, { v: 2, updated: new Date().toISOString(), events, off, work }, CAL_PAD)));
     return { events, off, work };
   } catch (e) { out.relay.calErr = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 120); out.relay.calUrl = out.relay.calUrlDiag; delete out.relay.calUrlDiag; return null; }
 }
 
 (async () => {
-  // obs.json est public : on n'y garde ni lieu ni titre de notification
-  const out = { updated: new Date().toISOString(), stations: {}, notified: prev.notified || null, calNotified: prev.calNotified || {}, lastPush: prev.lastPush ? { at: prev.lastPush.at, level: prev.lastPush.level } : null };
+  // obs.json est public : observations des stations et santé du relais seulement. Tout le reste va dans mem, chiffré.
+  const out = { updated: new Date().toISOString(), stations: {} }, stateKey = cfg ? normKey(process.env.RC_KEY) : '';
+  const mem = { notified: null, calNotified: {}, lastPush: null, ...openState(prev, stateKey) };
   // 1) METAR
   try {
     const ids = STATIONS.map(s => s.id).join(',');
@@ -486,8 +512,8 @@ async function calendarSync(out) {
   // Agenda injoignable : dernière copie chiffrée. Rien de ces jours n'est écrit dans obs.json (public) ni dans les journaux.
   const cal = await calendarSync(out), evs = cal && cal.events, workDays = cal || previousCalendarDays();
   // état du matin : on garde le pire constaté du jour pour ne notifier qu'en cas d'aggravation
-  const pm = prev.morning && prev.morning.date === today ? prev.morning : null;
-  out.morning = pm || { date: today, w: -1, i: -1, f: false, sent: 0, checks: 0 };
+  const pm = mem.morning && mem.morning.date === today ? mem.morning : null;
+  mem.morning = pm || { date: today, w: -1, i: -1, f: false, sent: 0, checks: 0 };
   // jours sans trajet domicile-travail (télétravail, repos) : pas de notification du matin ; l'agenda, lui, reste actif 7 j/7
   const commute = commuteToday(cfg, today, workDays, E);
   const depMin = cfg ? E.toMin(cfg.dep) : 390, inWin = commute && hm >= depMin - 90 && hm <= depMin - 5;
@@ -513,17 +539,17 @@ async function calendarSync(out) {
       const res = cfg.cars.filter(E.hasTires).map(c => ({ c, w: E.windowAssess(c, seq, 'trip') })).filter(r => r.w);
       const worst = res.reduce((m, r) => Math.max(m, r.w.level), 0);
       const fog = sum.visMin != null && sum.visMin < 500, ice = sum.iceLevel || 0;
-      // MODE FANTÔME v2 : verdict brouillard par preuves (observations + physique + modèle), enregistré dans obs.json (niveaux seuls,
-      // aucun lieu), sans effet sur les notifications. L'historique de gh-pages devient le journal de comparaison v1 / v2.
+      // MODE FANTÔME v2 : verdict brouillard par preuves (observations + physique + modèle), enregistré dans la mémoire chiffrée (niveaux
+      // seuls, aucun lieu), sans effet sur les notifications. L'historique de gh-pages, ouvert avec RC_KEY, sert de journal v1 / v2.
       if (EV) try {
         const off = (B.payload && B.payload.utc_offset_seconds) || 0, hDep = dep.slice(0, 13) + ':00';
         const points = [...As, B].map((Mx, k) => { const i = Mx.byTime.get(hDep); return i == null ? null : { lat: Mx.loc.lat, lon: Mx.loc.lon, t: hDep, ms: Date.parse(hDep + ':00Z') - off * 1000, label: k === As.length ? 'arrivée' : 'départ', x: Mx.hs[i] }; }).filter(Boolean);
         const stations = Object.values(out.stations).map(st => ({ id: st.id, name: st.name, lat: st.lat, lon: st.lon, obs: st.hist || [] }));
         const v2 = EV.evidenceEngine({ now: Date.now(), points, stations, reports: [], location: { trust: 'Fiable' }, fresh: { modelAgeMin: 0 }, onTrip: true });
-        if (v2) { const M0 = out.morning, w = v2.worst; M0.v2 = { at: now, fog: w.lv, trust: ['faible', 'moyenne', 'élevée'][w.trust], contra: !!v2.contradiction, v1fog: fog ? 2 : (sum.visMin != null && sum.visMin < 1000 ? 1 : 0) };
-          M0.v2max = Math.max(M0.v2max == null ? -1 : M0.v2max, w.lv); console.log(`Fantôme v2 : brouillard ${w.lv} (${M0.v2.trust})${v2.contradiction ? ' · contradiction' : ''} · v1 ${M0.v2.v1fog}`); }
+        if (v2) { const M0 = mem.morning, w = v2.worst; M0.v2 = { at: now, fog: w.lv, trust: ['faible', 'moyenne', 'élevée'][w.trust], contra: !!v2.contradiction, v1fog: fog ? 2 : (sum.visMin != null && sum.visMin < 1000 ? 1 : 0) };
+          M0.v2max = Math.max(M0.v2max == null ? -1 : M0.v2max, w.lv); }
       } catch (e) { console.log('Fantôme v2 en erreur', String(e.message || e).slice(0, 80)); }
-      const alert = worst >= 2 || fog || ice >= 1, M = out.morning;
+      const alert = worst >= 2 || fog || ice >= 1, M = mem.morning;
       // première alerte du jour, ou aggravation nette par rapport au pire déjà signalé (3 maximum)
       const first = M.sent === 0, worse = worst > M.w || ice > M.i || (fog && !M.f);
       const go = force || (alert && (first || worse) && M.sent < 3);
@@ -539,19 +565,19 @@ async function calendarSync(out) {
         lines.push(TYRE_NOTE);
         const r = await fetch('https://ntfy.sh/', { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ topic: cfg.ntfy, title, message: lines.join('\n'), priority: worst >= 3 ? 5 : worst >= 2 || !first ? 4 : 3, tags: ['car'], click: cfg.site }) });
-        console.log('ntfy', r.status); out.relay.ntfy = r.status;
-        if (r.ok) { out.lastPush = { at: now, level: worst }; if (!force) M.sent++; }
-      } else { console.log(alert ? 'Alerte déjà signalée, pas d\'aggravation' : 'Conditions sans alerte'); out.relay.ntfy = 'rien'; }
+        if (r.ok) { mem.lastPush = { at: now, level: worst }; if (!force) M.sent++; }
+        else out.relay.ntfyErr = r.status;   // seul un envoi REFUSÉ est public : une panne ne doit jamais passer inaperçue
+      }
       if (!force && (alert || go)) { M.w = Math.max(M.w, worst); M.i = Math.max(M.i, ice); M.f = M.f || fog; }
-      out.notified = today;
+      mem.notified = today;
     } catch (e) { console.log('Verdict impossible', e.message); out.relay.err = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 120); }
   }
   // 3) agenda : synchronisation chiffrée + alerte par trajet (aller et retour, météo le long de la route), sans nom de lieu
   if (cfg && evs && evs.length) {
     try {
       const API = 'https://api.open-meteo.com/v1/forecast', Q = 'temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation_probability,precipitation,rain,showers,snowfall,weather_code,pressure_msl,cloud_cover,visibility,wind_speed_10m,wind_gusts_10m,shortwave_radiation';
-      const cars = cfg.cars.filter(E.hasTires), notified = prev.calNotified || {};
-      out.calNotified = Object.fromEntries(Object.entries(notified).filter(([k]) => k.slice(0, 10) >= now.slice(0, 10)));
+      const cars = cfg.cars.filter(E.hasTires), notified = mem.calNotified || {};
+      mem.calNotified = Object.fromEntries(Object.entries(notified).filter(([k]) => k.slice(0, 10) >= now.slice(0, 10)));
       const legs = []; evs.forEach(ev => (ev.legs || []).forEach(l => legs.push(l)));
       for (const leg of legs) {
         const hrs = (Date.parse(leg.dep + ':00Z') - Date.parse(now + ':00Z')) / 36e5; if (hrs < 0 || hrs > 14) continue;
@@ -571,11 +597,13 @@ async function calendarSync(out) {
           lines.push(TYRE_NOTE);
           const r = await fetch('https://ntfy.sh/', { method: 'POST', signal: AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ topic: cfg.ntfy, title, message: lines.join('\n'), priority: worst >= 3 ? 5 : 4, tags: ['calendar'], click: cfg.site }) });
-          if (r.ok) out.calNotified[key] = worst;
+          if (r.ok) mem.calNotified[key] = worst; else out.relay.ntfyErr = r.status;
         }
       }
     } catch (e) { out.relay.calAlertErr = String(e.message || e).replace(/https?:\S+/g, 'url').slice(0, 120); }
   }
+  // configuration fermée à ce passage (clé absente) : la mémoire chiffrée précédente est conservée telle quelle
+  if (stateKey) out.state = sealWith(stateKey, mem, STATE_PAD); else if (validEnvelope(prev.state)) out.state = prev.state;
   fs.writeFileSync(obsFile, JSON.stringify(out));
   console.log('Terminé');
   process.exit(0);

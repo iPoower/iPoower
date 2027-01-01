@@ -59,7 +59,7 @@ process.on('exit', () => fs.writeFileSync(path.join(__dirname, 'geocodes.json'),
 `);
 fs.copyFileSync(path.join(CI, 'dist/relay-config.sealed.json'), path.join(H, 'relay-config.sealed.json'));
 const KEYS = { APP_KEY: APP_KEY_TEST, RC_KEY: RC_KEY_TEST };
-const run = (fake, scn, keys = KEYS, dense = false) => { const env = { PATH: process.env.PATH, FAKE: fake, SCN: scn, GCAL_ICS: 'https://calendar.google.com/test.ics', ...(dense ? { DENSE_CALENDAR: '1' } : {}) };
+const run = (fake, scn, keys = KEYS, dense = false, ics = 'https://calendar.google.com/test.ics') => { const env = { PATH: process.env.PATH, FAKE: fake, SCN: scn, GCAL_ICS: ics, ...(dense ? { DENSE_CALENDAR: '1' } : {}) };
   Object.entries(keys).forEach(([k, v]) => { if (v) env[k] = v; });
   const r = spawnSync(process.execPath, ['-r', './mock_tt.js', 'relay.js'], { cwd: H, encoding: 'utf8', timeout: 180e3, env });
   let obs = null; try { obs = JSON.parse(fs.readFileSync(path.join(H, 'obs.json'), 'utf8')); } catch (e) { /* absent */ }
@@ -68,21 +68,28 @@ const { tryUnseal, seal } = require('../tools/keys');
 const readJ = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return null; } };
 const rows = []; let fail = 0;
 const check = (name, ok, detail) => { rows.push(`${ok ? '✅' : '❌'} ${name}${detail ? ' · ' + detail : ''}`); if (!ok) fail++; };
+// Mémoire du relais : chiffrée dans obs.json (champ state), lisible avec RC_KEY seule.
+const mem = x => x && x.obs && tryUnseal(x.obs.state, RC_KEY_TEST) || {};
+// Partie publique d'un passage : clés d'obs.json et du diagnostic, journal sans les lignes du harnais (« >>> PUSH »).
+const publicShape = x => JSON.stringify([Object.keys(x.obs).sort(), Object.keys(x.obs.relay).sort(), x.obs.state.c.length, x.out.split('\n').filter(l => !l.startsWith('>>> PUSH'))]);
 const morningPushes = out => (out.match(/>>> PUSH [^\n]*trajet du matin/g) || []).length;
 // 1. lundi (jour de trajet), brouillard et gel avant le départ
 const a = run('2026-10-05T05:35:00+02:00', 'fog');
 check('le relais termine sans erreur', a.code === 0 && /Terminé/.test(a.out), 'code ' + a.code);
 check('configuration chiffrée lue', a.obs && a.obs.relay && a.obs.relay.cfg === 'ok');
-check('agenda synchronisé', a.obs && a.obs.relay.cal === 'ok' && a.obs.relay.calLegs > 0, a.obs && `${a.obs.relay.calLegs} trajets`);
-check('tous les trajets routés', a.obs && a.obs.relay.calRouted === a.obs.relay.calLegs);
-check('alerte du matin envoyée (jour de trajet, brouillard)', morningPushes(a.out) === 1 && a.obs.morning.sent === 1);
+const aLegs = ((tryUnseal(readJ(path.join(H, 'calendar.sealed.json')), APP_KEY_TEST) || {}).events || []).flatMap(e => e.legs || []);
+check('agenda synchronisé', a.obs && a.obs.relay.cal === 'ok' && aLegs.length > 0, `${aLegs.length} trajets`);
+check('tous les trajets routés', aLegs.every(l => l.routed));
+check('obs.json public : stations, santé du relais et mémoire chiffrée, rien d’autre', a.obs && Object.keys(a.obs).sort().join() === 'relay,state,stations,updated' &&
+  Object.keys(a.obs.relay).sort().join() === 'at,cal,cfg,force,silent' && !tryUnseal(a.obs.state, APP_KEY_TEST), a.obs && Object.keys(a.obs).join() + ' · ' + Object.keys(a.obs.relay).join());
+check('alerte du matin envoyée (jour de trajet, brouillard)', morningPushes(a.out) === 1 && mem(a).morning.sent === 1);
 { const push = (a.out.match(/>>> PUSH [^\n]*trajet du matin[^\n]*/) || [''])[0];
   // 01/12/2026 : minimum de visibilité nommé « prévu sur le trajet », rappel que la fiche pneus du relais ne suit pas l'app,
   // station muette signalée (le METAR simulé est vide) au lieu de passer inaperçue
   check('notification du matin : brouillard « prévu sur le trajet », rappel « l’app fait foi », stations muettes signalées',
     /prévu sur le trajet/.test(push) && /app fait foi/.test(push) && JSON.stringify(a.obs.relay.silent) === '["LFAQ","LFOB"]', push.slice(0, 400) + ' · ' + JSON.stringify(a.obs.relay.silent)); }
-{ const v2 = a.obs && a.obs.morning && a.obs.morning.v2, keys = v2 ? Object.keys(v2).sort().join(',') : '';
-  check('mode fantôme v2 : verdict brouillard enregistré (niveaux seuls, aucun lieu), notification inchangée', !!v2 && v2.fog >= 2 && keys === 'at,contra,fog,trust,v1fog' && a.obs.morning.v2max >= 2 && morningPushes(a.out) === 1 && /Fantôme v2 : brouillard/.test(a.out), JSON.stringify(v2)); }
+{ const m = mem(a).morning || {}, v2 = m.v2, keys = v2 ? Object.keys(v2).sort().join(',') : '';
+  check('mode fantôme v2 : verdict brouillard enregistré (niveaux seuls, aucun lieu), notification inchangée', !!v2 && v2.fog >= 2 && keys === 'at,contra,fog,trust,v1fog' && m.v2max >= 2 && morningPushes(a.out) === 1 && !/Fantôme v2 : brouillard/.test(a.out), JSON.stringify(v2)); }
 const inv = run('2026-10-05T05:50:00+02:00', 'invalide');
 check('prévision invalide : erreur visible dans obs.json, jamais « sans alerte » silencieux', inv.code === 0 && !!inv.obs && /prévision invalide/.test(inv.obs.relay.err || '') && morningPushes(inv.out) === 0 && !/Conditions sans alerte/.test(inv.out), inv.obs && inv.obs.relay.err);
 // Les logs GitHub et obs.json sont publics : une panne ne doit révéler ni URL de trajet ni extrait du fournisseur.
@@ -102,7 +109,7 @@ for (const scenario of ['http-failure', 'network-failure', 'json-failure']) {
 fs.rmSync(path.join(H, 'obs.json'), { force: true });
 const recovery = run('2026-10-05T05:35:00+02:00', 'fog');
 check('retour du fournisseur après panne : alerte normale rétablie une seule fois', recovery.code === 0 &&
-  morningPushes(recovery.out) === 1 && recovery.obs?.morning?.sent === 1 && !recovery.obs?.relay?.err);
+  morningPushes(recovery.out) === 1 && mem(recovery).morning?.sent === 1 && !recovery.obs?.relay?.err);
 const calS = readJ(path.join(H, 'calendar.sealed.json')), cal = tryUnseal(calS, APP_KEY_TEST);
 const legs = cal ? cal.events.flatMap(e => e.legs || []) : [];
 check('agenda chiffré lisible avec APP_KEY, tracés présents', legs.length > 0 && legs.every(l => Array.isArray(l.g) && l.g.length > 1), `${legs.length} trajets`);
@@ -117,14 +124,15 @@ check('préréglage de l’app : s’ouvre avec APP_KEY, refusé avec RC_KEY', !
 check('obs.json sans trajet ni tracé (fichier public)', a.obs && !JSON.stringify(a.obs).includes('"g":') && !JSON.stringify(a.obs).includes('legs'));
 // 2. même matin, 15 minutes plus tard : la situation ne s'aggrave pas, aucune nouvelle alerte
 const b2 = run('2026-10-05T05:50:00+02:00', 'fog');
-check('pas de doublon 15 min plus tard', b2.code === 0 && morningPushes(b2.out) === 0 && b2.obs.morning.sent === 1);
+check('pas de doublon 15 min plus tard', b2.code === 0 && morningPushes(b2.out) === 0 && mem(b2).morning.sent === 1);
 // 3. jeudi (télétravail) : aucune alerte du matin, l'agenda reste actif
 fs.rmSync(path.join(H, 'obs.json'), { force: true });
 const c = run('2026-10-01T05:35:00+02:00', 'fog');
-check('jour de télétravail : aucune alerte du matin', c.code === 0 && morningPushes(c.out) === 0 && c.obs.morning.sent === 0);
+check('jour de télétravail : aucune alerte du matin', c.code === 0 && morningPushes(c.out) === 0 && mem(c).morning.sent === 0);
+check('public identique un jour de trajet avec alerte et un jour sans trajet (clés, taille de la mémoire, journal)', publicShape(c) === publicShape(b2), publicShape(c).slice(0, 300));
 const calWithUnknownS = readJ(path.join(H, 'calendar.sealed.json')), calWithUnknown = tryUnseal(calWithUnknownS, APP_KEY_TEST);
 const unknown = calWithUnknown && calWithUnknown.events.find(ev => ev.t === 'Appel sans lieu' && ev.s === '2026-10-04T11:00');
-check('rappel sans adresse exclu de l’agenda trajet', !unknown && c.obs.relay.calNoPlace >= 1);
+check('rappel sans adresse exclu de l’agenda trajet', !!calWithUnknown && !unknown);
 const geoRequests = readJ(path.join(H, 'geocodes.json'));
 check('aucun géocodage sans localisation exploitable', Array.isArray(geoRequests) && geoRequests.length > 0 && geoRequests.every(url => {
   const q = new URL(url).searchParams, location = q.get('q') || q.get('name') || '';
@@ -136,8 +144,8 @@ fs.rmSync(path.join(H, 'obs.json'), { force: true });
 const dense = run('2026-10-05T05:35:00+02:00', 'doux', KEYS, true);
 const denseS = readJ(path.join(H, 'calendar.sealed.json')), denseCal = tryUnseal(denseS, APP_KEY_TEST), denseEvents = denseCal && denseCal.events || [];
 const denseLocal = denseEvents.filter(ev => ev.t.startsWith(densePrefix + ' local ')), denseTrips = denseEvents.filter(ev => ev.t.startsWith(densePrefix + ' trajet '));
-check('agenda dense : rappels sans lieu éliminés, #pasdetrajet conservés', dense.code === 0 && denseEvents.length === 45 && denseLocal.length === 15 && dense.obs.relay.calN === 45 && dense.obs.relay.calSkip === 15 && dense.obs.relay.calNoPlace === 15);
-check('agenda dense : 27 rendez-vous localisés après le rang 25 restent tous routés', denseTrips.length === 27 && denseTrips.every(ev => ev.lat !== null && (ev.legs || []).some(l => l.k === 'go' && l.routed)) && dense.obs.relay.calGeo === 29);
+check('agenda dense : rappels sans lieu éliminés, #pasdetrajet conservés', dense.code === 0 && denseEvents.length === 45 && denseLocal.length === 15 && denseLocal.every(ev => ev.mode === 'pasdetrajet'));
+check('agenda dense : 27 rendez-vous localisés après le rang 25 restent tous routés', denseTrips.length === 27 && denseTrips.every(ev => ev.lat !== null && (ev.legs || []).some(l => l.k === 'go' && l.routed)) && denseEvents.filter(ev => ev.lat !== null).length === 29);
 const freeOf = name => denseEvents.find(ev => ev.t === densePrefix + ' disponible ' + name) || {};
 check('R2-03 · « Disponible » horaire : publié free: true, lieu gardé, ni géocodage ni route', freeOf('horaire').free === true && freeOf('horaire').loc === 'Lille' && freeOf('horaire').lat === null && !(freeOf('horaire').legs || []).length);
 check('R2-03 · « Disponible » + #trajet : routé comme un trajet', freeOf('trajet').free === true && freeOf('trajet').mode === 'trajet' && (freeOf('trajet').legs || []).some(l => l.k === 'go' && l.routed));
@@ -156,6 +164,34 @@ check('agenda dense : ordre chronologique, événements hors fenêtre/sans lieu 
 check('agenda dense : aucun titre, UID ou trajet ajouté aux sorties publiques', !JSON.stringify(denseS).includes(densePrefix) && !JSON.stringify(dense.obs).includes(densePrefix) && !dense.out.includes(densePrefix) &&
   !JSON.stringify(dense.obs).includes('dense-trip-') && denseEvents.every(ev => !Object.prototype.hasOwnProperty.call(ev, 'uid')) && !JSON.stringify(dense.obs).includes('"g":'));
 const relaySource = fs.readFileSync(path.join(ROOT, 'src/relay.js'), 'utf8');
+// 3c. Invitations (adresses fictives) : seules celles que le propriétaire a acceptées, même « peut-être », comptent.
+{ const ME = 'prenom.nom@gmail.com', icsUrl = 'https://calendar.google.com/calendar/ical/' + encodeURIComponent(ME) + '/private-' + '0'.repeat(32) + '/basic.ics';
+  const invite = (uid, day, who, part, title, loc = 'Lille') => denseEvent(uid, day, '1000', '1100', title, loc).replace('END:VEVENT',
+    'ORGANIZER;CN=Inconnu:mailto:inconnu@example.test\r\nATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT' + (part ? ';PARTSTAT=' + part : '') + ';RSVP=TRUE;CN="A; B: C":mailto:' + who + '\r\nEND:VEVENT');
+  const alarm = denseEvent('moi', '20261008', '1400', '1500', 'À moi avec rappel', 'Amiens').replace('END:VEVENT', 'BEGIN:VALARM\r\nACTION:EMAIL\r\nATTENDEE:mailto:' + ME + '\r\nEND:VALARM\r\nEND:VEVENT');
+  const serie = invite('serie', '20261006', ME, 'ACCEPTED', 'Série acceptée').replace('END:VEVENT', 'RRULE:FREQ=DAILY;COUNT=3\r\nEND:VEVENT');
+  const serieNon = invite('serie', '20261007', ME, 'DECLINED', 'Série acceptée').replace('END:VEVENT', 'RECURRENCE-ID;TZID=Europe/Paris:20261007T100000\r\nEND:VEVENT');
+  const go = list => { fs.writeFileSync(path.join(H, 'dense-calendar.ics'), ['BEGIN:VCALENDAR', ...list, 'END:VCALENDAR'].join('\r\n')); fs.rmSync(path.join(H, 'obs.json'), { force: true });
+    const r = run('2026-10-05T05:35:00+02:00', 'fog', KEYS, true, icsUrl), S = readJ(path.join(H, 'calendar.sealed.json')); return { r, size: S.c.length, cal: tryUnseal(S, APP_KEY_TEST) }; };
+  const own = [alarm, serie, serieNon, invite('oui', '20261009', ME, 'ACCEPTED', 'Acceptée'), invite('pe', '20261010', ME, 'TENTATIVE', 'Peut-être')];
+  const hostile = [invite('nr', '20261009', ME, 'NEEDS-ACTION', 'Sans réponse'), invite('non', '20261009', ME, 'DECLINED', 'Refusée'), invite('vide', '20261009', ME, '', 'Réponse absente'),
+    invite('points', '20261009', 'PrenomNom+x@googlemail.com', 'NEEDS-ACTION', 'Autre écriture'), invite('conges', '20261005', ME, 'NEEDS-ACTION', 'Info #conges')];
+  const base = go(own), mixed = go([...own, ...hostile]), titles = x => x.cal.events.map(e => e.s.slice(0, 10) + ' ' + e.t).join(' | ');
+  check('invitations : acceptées et « peut-être » gardées, mes événements avec rappel gardés, occurrence refusée d’une série retirée',
+    base.cal.events.length === 5 && !base.cal.events.some(e => e.s.startsWith('2026-10-07')), titles(base));
+  check('invitations sans réponse ou refusées : ignorées, aucun congé imposé, alerte du matin maintenue', titles(mixed) === titles(base) && mixed.cal.off.length === 0 && morningPushes(mixed.r.out) === 1, titles(mixed));
+  const fewer = go(own.slice(0, 1));
+  check('taille de l’agenda chiffré indépendante du nombre de rendez-vous, tout comme le reste du public', fewer.size === base.size && publicShape(fewer.r) === publicShape(base.r), fewer.size + ' / ' + base.size);
+  check('adresse de l’agenda absente des sorties publiques', !/prenom|example\.test/i.test(mixed.r.out + JSON.stringify(mixed.r.obs))); }
+// 3d. Mémoire : reprise de l'ancien format en clair, mémoire illisible sans arrêt, mémoire conservée quand RC_KEY n'ouvre rien.
+{ const old = { updated: '2026-10-05T03:30:00Z', stations: {}, notified: '2026-10-05', calNotified: { '2026-10-05T09:00|go': 3 }, morning: { date: '2026-10-05', w: 3, i: 3, f: true, sent: 1, checks: 1 } };
+  const from = (obs, keys) => { fs.writeFileSync(path.join(H, 'obs.json'), JSON.stringify(obs)); return run('2026-10-05T05:50:00+02:00', 'fog', keys); };
+  const m = from(old); check('ancien format en clair : repris sans doublon, puis plus rien en clair', morningPushes(m.out) === 0 && mem(m).morning.sent === 1 && !m.obs.morning && !m.obs.calNotified);
+  const bad = from({ ...m.obs, state: { ...m.obs.state, c: m.obs.state.c.slice(0, -8) + 'AAAAAAA=' } });
+  check('mémoire altérée : le relais continue, l’alerte part', bad.code === 0 && morningPushes(bad.out) === 1 && mem(bad).morning.sent === 1);
+  const kept = from(m.obs, { APP_KEY: APP_KEY_TEST, RC_KEY: 'mauvaise-cle-fictive-relais' });
+  check('RC_KEY erronée : mémoire chiffrée précédente conservée telle quelle', kept.code === 0 && JSON.stringify(kept.obs.state) === JSON.stringify(m.obs.state)); }
+fs.rmSync(path.join(H, 'obs.json'), { force: true });
 const expandOnly = require('vm').runInNewContext(relaySource.slice(relaySource.indexOf('function expand('), relaySource.indexOf('async function geocodeLoc(')) + ';expand;', { Date, Set });
 const simultaneous = ['tie-b', 'tie-a'].map(uid => ({ uid, start: { s: '2026-10-05T12:00' }, end: { s: '2026-10-05T12:30' }, exdate: [] }));
 const tieOrder = input => expandOnly(input, '2026-10-05T00:00', '2026-10-13T00:00').map(ev => ev.uid).join('|');
